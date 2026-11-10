@@ -7,8 +7,13 @@ import {
   Loader2,
   Play,
   StopCircle,
+  Droplets,
 } from 'lucide-react'
-import { BookingStatus, WalkSegmentStatus } from '@pet-care/shared'
+import {
+  BookingStatus,
+  WalkSegmentStatus,
+  type ToiletEventDto,
+} from '@pet-care/shared'
 import { Button } from '@/components/ui/button'
 import { bookingsService } from '../services/bookings.service'
 import {
@@ -67,6 +72,9 @@ export default function BookingTrackingPage() {
   const [userSelectedId, setUserSelectedId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [actionBusy, setActionBusy] = useState(false)
+  const [toiletEvents, setToiletEvents] = useState<ToiletEventDto[]>([])
+  const [toiletBusy, setToiletBusy] = useState(false)
+  const [toiletError, setToiletError] = useState<string | null>(null)
 
   const mapRef = useRef<HTMLDivElement | null>(null)
   const mapInstance = useRef<L.Map | null>(null)
@@ -130,6 +138,21 @@ export default function BookingTrackingPage() {
       cancelled = true
     }
   }, [bookingId])
+
+  // ── «Туалетні» події сесії (для лічильника в панелі доглядальника) ──────
+  useEffect(() => {
+    if (!session) return
+    let cancelled = false
+    trackingService
+      .getToiletEvents(session.id)
+      .then((list) => {
+        if (!cancelled) setToiletEvents(list)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [session])
 
   // ── WS handlers ────────────────────────────────────────────────────────
   const handleLivePoint = useCallback((p: LivePoint) => {
@@ -271,6 +294,29 @@ export default function BookingTrackingPage() {
       setUserSelectedId(null) // повернутись на дефолт = новий активний
     } finally {
       setActionBusy(false)
+    }
+  }
+
+  // Позначка «туалет»: беремо останню відому точку активної прогулянки;
+  // якщо її ще немає, сервер підбере найближчу за часом точку треку.
+  async function handleToilet() {
+    if (!session) return
+    setToiletBusy(true)
+    setToiletError(null)
+    try {
+      const last =
+        activeSegment && selectedSegmentId === activeSegment.id
+          ? renderPoints[renderPoints.length - 1]
+          : undefined
+      const event = await trackingService.createToiletEvent(
+        session.id,
+        last ? { latitude: last.lat, longitude: last.lng } : {},
+      )
+      setToiletEvents((prev) => [...prev, event])
+    } catch {
+      setToiletError('Не вдалося зберегти позначку. Спробуйте ще раз.')
+    } finally {
+      setToiletBusy(false)
     }
   }
 
@@ -427,10 +473,37 @@ export default function BookingTrackingPage() {
             <p className="text-xs text-zinc-500">
               {activeSegment
                 ? 'GPS-точки надходять. Натисніть «Завершити» коли повернетесь.'
-                : 'Натисніть «Почати прогулянку» — увімкнеться симуляція GPS-трекера.'}
+                : 'Натисніть «Почати прогулянку», щоб записувати маршрут.'}
             </p>
+            {activeSegment && toiletEvents.length > 0 && (
+              <p className="text-xs text-amber-700 mt-1">
+                Позначок «туалет»: {toiletEvents.length}, остання о{' '}
+                {formatTime(toiletEvents[toiletEvents.length - 1].occurredAt)}
+              </p>
+            )}
+            {toiletError && (
+              <p className="text-xs text-red-600 mt-1">{toiletError}</p>
+            )}
           </div>
           {activeSegment ? (
+            <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleToilet}
+              disabled={toiletBusy}
+              className="border-amber-300 text-amber-800 hover:bg-amber-50"
+              title="Позначити, що тварина сходила в туалет"
+            >
+              {toiletBusy ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <>
+                  <Droplets className="w-4 h-4 mr-1" />
+                  Туалет
+                </>
+              )}
+            </Button>
             <Button
               type="button"
               onClick={handleEndWalk}
@@ -446,6 +519,7 @@ export default function BookingTrackingPage() {
                 </>
               )}
             </Button>
+            </div>
           ) : (
             <Button
               type="button"

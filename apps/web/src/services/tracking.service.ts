@@ -1,5 +1,10 @@
 import { apiClient } from './api'
-import type { WalkSegmentStatus, TrackingSessionStatus } from '@pet-care/shared'
+import type {
+  WalkSegmentStatus,
+  TrackingSessionStatus,
+  ToiletEventDto,
+  CreateToiletEventRequest,
+} from '@pet-care/shared'
 
 export interface TrackingSession {
   id: string
@@ -53,6 +58,24 @@ export const trackingService = {
   async completeWalkSegment(segmentId: string): Promise<WalkSegment> {
     const { data } = await apiClient.patch<WalkSegment>(
       `/tracking/walk-segments/${segmentId}/complete`,
+    )
+    return data
+  },
+
+  async createToiletEvent(
+    sessionId: string,
+    body: CreateToiletEventRequest,
+  ): Promise<ToiletEventDto> {
+    const { data } = await apiClient.post<ToiletEventDto>(
+      `/tracking/sessions/${sessionId}/toilet-events`,
+      body,
+    )
+    return data
+  },
+
+  async getToiletEvents(sessionId: string): Promise<ToiletEventDto[]> {
+    const { data } = await apiClient.get<ToiletEventDto[]>(
+      `/tracking/sessions/${sessionId}/toilet-events`,
     )
     return data
   },
