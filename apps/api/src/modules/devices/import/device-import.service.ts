@@ -8,7 +8,7 @@ import { DeviceProtocol, PositionSource } from '@pet-care/shared';
 import { Device } from '../entities/device.entity';
 import { DevicePositionsRepository } from '../device-positions.repository';
 import { ToiletEventsService, ToiletImportStats } from '../toilet-events.service';
-import { CleaningStats, cleanPositions, RawPosition } from './raw-position';
+import { CleaningStats, cleanPositions, findWaitingForFix, FixWait, RawPosition } from './raw-position';
 import { readExportFile } from './export-file-reader';
 import { apiToPosition } from './traccar-normalize';
 import { FetchLike, TraccarClient } from './traccar-client';
@@ -25,6 +25,8 @@ export interface PositionImportResult {
     // ISO range of the kept fixes (times only — never coordinates)
     firstFix: string | null;
     lastFix: string | null;
+    // stretches where the device was online but still without a new GPS fix
+    waitingForFix: FixWait[];
 }
 
 export interface ToiletImportResult extends ToiletImportStats {
@@ -89,6 +91,7 @@ export class DeviceImportService {
             alreadyStored: positions.length - inserted,
             firstFix: times.length ? new Date(Math.min(...times)).toISOString() : null,
             lastFix: times.length ? new Date(Math.max(...times)).toISOString() : null,
+            waitingForFix: findWaitingForFix(raw),
         };
     }
 

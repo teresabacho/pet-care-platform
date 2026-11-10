@@ -3,7 +3,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { Workbook } from 'exceljs';
 import { parseTimestamp, wallTimeToUtc } from './zoned-time';
-import { cleanPositions, RawPosition } from './raw-position';
+import { cleanPositions, findWaitingForFix, RawPosition } from './raw-position';
 import { parseCsv, readExportFile } from './export-file-reader';
 import { apiToPosition } from './traccar-normalize';
 import { dateFromFileName, parseToiletNotes } from './toilet-notes-parser';
@@ -86,6 +86,25 @@ describe('cleanPositions', () => {
         ]);
         expect(positions[0].alarm).toBeNull();
         expect(stats).toEqual({ input: 5, kept: 2, noFix: 1, badTime: 1, duplicateFixTime: 1 });
+    });
+});
+
+describe('findWaitingForFix', () => {
+    it('groups rows that repeat an old fix into stretches by server time', () => {
+        const stale = (server: string) => pos('2026-11-10T16:46:41Z', { serverTime: new Date(server) });
+        const waits = findWaitingForFix([
+            pos('2026-11-10T16:46:41Z', { serverTime: new Date('2026-11-10T16:46:41Z') }),
+            stale('2026-11-10T20:31:00Z'),
+            stale('2026-11-10T20:38:00Z'),
+            stale('2026-11-10T20:45:00Z'),
+            pos('2026-11-10T20:45:35Z', { serverTime: new Date('2026-11-10T20:45:35Z') }),
+            pos('2026-11-10T21:00:00Z', { valid: false, serverTime: new Date('2026-11-10T22:30:00Z') }),
+            pos('2026-11-10T21:05:00Z', { serverTime: new Date('2026-11-10T21:30:00Z') }),
+        ]);
+        expect(waits).toEqual([
+            { from: '2026-11-10T20:31:00.000Z', to: '2026-11-10T20:45:00.000Z', rows: 3, staleFix: '2026-11-10T16:46:41.000Z' },
+            { from: '2026-11-10T22:30:00.000Z', to: '2026-11-10T22:30:00.000Z', rows: 1, staleFix: '2026-11-10T21:00:00.000Z' },
+        ]);
     });
 });
 

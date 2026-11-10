@@ -59,6 +59,24 @@ function printPositionResult(r: PositionImportResult, label: string): void {
             `skipped[no-fix=${c.noFix} bad-time=${c.badTime} duplicate-fix-time=${c.duplicateFixTime} unreadable=${r.unreadableRows}]` +
             (r.firstFix ? ` range=${r.firstFix} … ${r.lastFix}` : ''),
     );
+    for (const w of r.waitingForFix) {
+        const mins = Math.round((Date.parse(w.to) - Date.parse(w.from)) / 60_000);
+        console.log(
+            `  waiting-for-gps: ${localTime(w.from)}–${localTime(w.to)} (${mins} min, ${w.rows} rows, ` +
+                `repeated old fix ${localTime(w.staleFix)}) [Europe/Warsaw]`,
+        );
+    }
+}
+
+function localTime(iso: string): string {
+    return new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Europe/Warsaw',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+    }).format(new Date(iso));
 }
 
 function parseDay(s: string, endOfDay: boolean): Date {

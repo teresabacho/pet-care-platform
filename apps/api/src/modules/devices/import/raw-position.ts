@@ -65,3 +65,61 @@ export function cleanPositions(input: RawPosition[]): { positions: RawPosition[]
     stats.kept = positions.length;
     return { positions, stats };
 }
+
+/** A stretch where the device was online but had no new GPS fix (times only). */
+export interface FixWait {
+    // server time of the first / last such row
+    from: string;
+    to: string;
+    rows: number;
+    // the stale fix time the device kept repeating
+    staleFix: string;
+}
+
+// Server time this far after the fix time means the row repeats an old fix.
+const STALE_LAG_MS = 60_000;
+// A pause longer than this between such rows starts a new stretch.
+const WAIT_GAP_MS = 10 * 60_000;
+
+/**
+ * Rows the device sent while it still had no new GPS fix: Traccar marks them invalid or
+ * repeats the last known fix time (MT710 after power-on / waking up). Grouped into stretches
+ * by server time, so the report shows how long the device waited for a fix.
+ */
+export function findWaitingForFix(input: RawPosition[]): FixWait[] {
+    const seen = new Set<number>();
+    const rows: { server: number; fix: number }[] = [];
+    for (const p of input) {
+        const fix = p.fixTime?.getTime();
+        const server = p.serverTime?.getTime();
+        if (fix === undefined || Number.isNaN(fix)) continue;
+        const repeated = seen.has(fix);
+        seen.add(fix);
+        if (server === undefined || Number.isNaN(server)) continue;
+        if (server - fix > STALE_LAG_MS && (repeated || !p.valid)) rows.push({ server, fix });
+    }
+    rows.sort((a, b) => a.server - b.server);
+    const waits: FixWait[] = [];
+    let cur: { from: number; to: number; rows: number; fix: number } | null = null;
+    for (const r of rows) {
+        if (cur && r.server - cur.to <= WAIT_GAP_MS) {
+            cur.to = r.server;
+            cur.rows += 1;
+            cur.fix = Math.max(cur.fix, r.fix);
+            continue;
+        }
+        if (cur) waits.push(toWait(cur));
+        cur = { from: r.server, to: r.server, rows: 1, fix: r.fix };
+    }
+    if (cur) waits.push(toWait(cur));
+    return waits;
+}
+
+function toWait(c: { from: number; to: number; rows: number; fix: number }): FixWait {
+    return {
+        from: new Date(c.from).toISOString(),
+        to: new Date(c.to).toISOString(),
+        rows: c.rows,
+        staleFix: new Date(c.fix).toISOString(),
+    };
+}
