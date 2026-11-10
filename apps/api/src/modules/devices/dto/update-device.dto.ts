@@ -1,0 +1,32 @@
+import { ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
+import { IsBoolean, IsOptional, IsString, IsUUID, Length } from 'class-validator';
+import { UpdateDeviceRequest } from '@pet-care/shared';
+
+const trim = ({ value }: { value: unknown }): unknown => (typeof value === 'string' ? value.trim() : value);
+
+export class UpdateDeviceDto implements UpdateDeviceRequest {
+    @ApiPropertyOptional({ example: 'Mictrack MT710' })
+    @IsOptional()
+    @IsString()
+    @Length(1, 100)
+    @Transform(trim)
+    model?: string;
+
+    @ApiPropertyOptional({ example: 'mt710_dog' })
+    @IsOptional()
+    @IsString()
+    @Length(1, 100)
+    @Transform(trim)
+    name?: string;
+
+    @ApiPropertyOptional({ description: 'Тварина, яка носить трекер (лише для TRACKER)' })
+    @IsOptional()
+    @IsUUID()
+    petId?: string;
+
+    @ApiPropertyOptional()
+    @IsOptional()
+    @IsBoolean()
+    isActive?: boolean;
+}

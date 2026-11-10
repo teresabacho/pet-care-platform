@@ -20,6 +20,8 @@ import { CertificatesModule } from './modules/users/certificates/certificates.mo
 import { AvailabilityModule } from './modules/users/availability/availability.module';
 import { ChatModule } from './modules/chat/chat.module';
 import { PaymentsModule } from './modules/payments/payments.module';
+import { DevicesModule } from './modules/devices/devices.module';
+import { buildTypeOrmOptions } from './config/typeorm.config';
 
 @Module({
   imports: [
@@ -38,16 +40,7 @@ import { PaymentsModule } from './modules/payments/payments.module';
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
-      useFactory: (config: ConfigService) => ({
-        type: 'postgres',
-        host: config.get('DB_HOST'),
-        port: config.get<number>('DB_PORT'),
-        username: config.get('DB_USERNAME'),
-        password: config.get('DB_PASSWORD'),
-        database: config.get('DB_NAME'),
-        entities: [__dirname + '/**/*.entity{.ts,.js}'],
-        synchronize: true, // тільки для розробки! Автоматично створює таблиці
-      }),
+      useFactory: buildTypeOrmOptions,
     }),
 
     StorageModule,
@@ -64,6 +57,7 @@ import { PaymentsModule } from './modules/payments/payments.module';
     ReviewsModule,
     TrackingModule,
     GeoModule,
+    DevicesModule,
   ],
 })
 export class AppModule {}
