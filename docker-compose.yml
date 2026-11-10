@@ -52,5 +52,28 @@ services:
       "
     restart: "no"
 
+  # Road routing for the sitter day-route research (VRPTW). Data is prepared by
+  # tools/routing/prepare-osrm.sh into ./data/osrm (gitignored). Not started by a plain
+  # `docker compose up`; use: docker compose --profile routing up -d osrm osrm-foot
+  osrm:
+    image: ghcr.io/project-osrm/osrm-backend:v6.0.0
+    container_name: petcare-osrm
+    profiles: ["routing"]
+    command: osrm-routed --algorithm mld --max-table-size 1000 /data/car/lviv.osrm
+    ports:
+      - "${OSRM_CAR_PORT:-5100}:5000"
+    volumes:
+      - ${OSRM_DATA_DIR:-./data/osrm}:/data:ro
+
+  osrm-foot:
+    image: ghcr.io/project-osrm/osrm-backend:v6.0.0
+    container_name: petcare-osrm-foot
+    profiles: ["routing"]
+    command: osrm-routed --algorithm mld --max-table-size 1000 /data/foot/lviv.osrm
+    ports:
+      - "${OSRM_FOOT_PORT:-5101}:5000"
+    volumes:
+      - ${OSRM_DATA_DIR:-./data/osrm}:/data:ro
+
 volumes:
   postgres_data:

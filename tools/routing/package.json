@@ -1,0 +1,17 @@
+{
+  "name": "@pet-care/routing-experiments",
+  "version": "1.0.0",
+  "private": true,
+  "description": "VRPTW experiments for the sitter day route (OSRM matrix, day generator, solvers)",
+  "scripts": {
+    "matrix": "ts-node src/matrix.ts",
+    "generate": "ts-node src/generate-days.ts",
+    "greedy": "ts-node src/run-greedy.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.3.0"
+  }
+}
