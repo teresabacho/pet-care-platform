@@ -10,6 +10,8 @@ export const redisProvider: Provider = {
         new Redis({
             host: config.get<string>('REDIS_HOST', 'localhost'),
             port: config.get<number>('REDIS_PORT', 6379),
+            // Logical DB index; e2e use a separate one (REDIS_DB_TEST, default 1).
+            db: Number(config.get<string>('REDIS_DB', '0')),
         }),
     inject: [ConfigService],
 };
