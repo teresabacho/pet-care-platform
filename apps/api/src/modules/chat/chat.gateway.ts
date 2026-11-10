@@ -13,6 +13,7 @@ import { Server, Socket } from 'socket.io';
 import { ChatRepository } from './chat.repository';
 import { ChatService } from './chat.service';
 import { Message } from './entities/message.entity';
+import { wsCorsOptions } from '../../common/ws-cors';
 
 interface AuthedSocket extends Socket {
     data: {
@@ -20,7 +21,7 @@ interface AuthedSocket extends Socket {
     };
 }
 
-@WebSocketGateway({ namespace: '/chat', cors: { origin: '*' } })
+@WebSocketGateway({ namespace: '/chat', cors: wsCorsOptions })
 export class ChatGateway
     implements OnGatewayConnection, OnGatewayDisconnect
 {
