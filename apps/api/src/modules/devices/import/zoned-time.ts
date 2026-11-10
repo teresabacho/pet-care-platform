@@ -1,6 +1,13 @@
 // Parse timestamps from Traccar exports and hand-written notes.
-// Strings with an explicit offset ("Z", "+01:00") are absolute. Naive wall-clock
-// strings ("2026-11-10 14:33:53") are interpreted in the given IANA time zone.
+// Strings with an explicit offset ("Z", "+01:00", as the REST API returns) are absolute.
+// Naive wall-clock strings ("2026-11-10 14:33:53", as in manual exports and notes) are
+// interpreted in the given IANA time zone via the ICU tz database built into Node (Intl),
+// so CET/CEST switches are handled per date, never with a fixed offset.
+// DST edge cases: a nonexistent spring-forward time (02:30 on the last Sunday of March)
+// lands one hour later; the repeated autumn hour (02:00–02:59) resolves to the winter offset.
+
+// Manual Traccar exports and toilet notes use the walker's local clock (Central European time).
+export const DEFAULT_EXPORT_TIME_ZONE = 'Europe/Warsaw';
 
 const NAIVE = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/;
 const HAS_OFFSET = /(Z|[+-]\d{2}:?\d{2})$/i;

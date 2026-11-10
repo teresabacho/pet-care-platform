@@ -45,6 +45,19 @@ describe('zoned time', () => {
         );
     });
 
+    it('switches offset exactly at the 2026 DST boundaries in Central Europe', () => {
+        const at = (s: string): string | undefined => parseTimestamp(s, 'Europe/Warsaw')?.toISOString();
+        // 29 March: 02:00 CET → 03:00 CEST
+        expect(at('2026-03-29 01:59:59')).toBe('2026-03-29T00:59:59.000Z');
+        expect(at('2026-03-29 03:00:00')).toBe('2026-03-29T01:00:00.000Z');
+        // 25 October: 03:00 CEST → 02:00 CET
+        expect(at('2026-10-25 01:59:59')).toBe('2026-10-24T23:59:59.000Z');
+        expect(at('2026-10-25 03:00:00')).toBe('2026-10-25T02:00:00.000Z');
+        // repeated hour → winter offset; nonexistent spring time → one hour later
+        expect(at('2026-10-25 02:30:00')).toBe('2026-10-25T01:30:00.000Z');
+        expect(at('2026-03-29 02:30:00')).toBe('2026-03-29T01:30:00.000Z');
+    });
+
     it('keeps explicit offsets and reads naive strings in the given zone', () => {
         expect(parseTimestamp('2026-11-10T14:33:53.000+00:00', 'Europe/Warsaw')?.toISOString()).toBe(
             '2026-11-10T14:33:53.000Z',

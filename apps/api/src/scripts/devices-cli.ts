@@ -5,7 +5,7 @@
  *   pnpm devices add --email <user> --type TRACKER|PHONE --protocol tlt2h|osmand \
  *                    --external-id <IMEI or identifier> --name mt710_dog [--model "Mictrack MT710"] [--pet <pet name>]
  *   pnpm devices import-api [--days 2 | --from 2026-11-10 --to 2026-11-11] [--device mt710_dog]
- *   pnpm devices import-files <file.csv|file.xlsx|folder>... [--device mt710_dog] [--tz UTC]
+ *   pnpm devices import-files <file.csv|file.xlsx|folder>... [--device mt710_dog] [--tz Europe/Warsaw]
  *   pnpm devices import-toilets <notes.txt> --device mt710_dog [--tz Europe/Warsaw] [--window 300]
  *
  * Output contains counts and times only, never coordinates or full device identifiers.
@@ -28,7 +28,7 @@ import { DevicePositionsRepository } from '../modules/devices/device-positions.r
 import { DEFAULT_IMPORT_MATCH_WINDOW_SECONDS } from '../modules/devices/toilet-events.service';
 import { User } from '../modules/auth/entities/user.entity';
 import { Pet } from '../modules/pets/entities/pet.entity';
-import { wallTimeToUtc } from '../modules/devices/import/zoned-time';
+import { DEFAULT_EXPORT_TIME_ZONE, wallTimeToUtc } from '../modules/devices/import/zoned-time';
 
 @Module({
     imports: [
@@ -65,7 +65,7 @@ function parseDay(s: string, endOfDay: boolean): Date {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
     if (m) {
         const d = { year: +m[1], month: +m[2], day: +m[3], hour: 0, minute: 0 };
-        const start = wallTimeToUtc(d, 'Europe/Warsaw');
+        const start = wallTimeToUtc(d, DEFAULT_EXPORT_TIME_ZONE);
         return endOfDay ? new Date(start.getTime() + 24 * 3600 * 1000) : start;
     }
     const d = new Date(s);
@@ -168,7 +168,8 @@ async function main(): Promise<void> {
             }
             case 'import-files': {
                 if (!positionals.length) throw new Error(USAGE);
-                const tz = values.tz ?? 'UTC';
+                // Traccar CSV/XLSX exports carry the account's local wall clock without an offset.
+                const tz = values.tz ?? DEFAULT_EXPORT_TIME_ZONE;
                 for (const file of await expandFiles(positionals)) {
                     printPositionResult(await importer.importFromFile(file, tz, values.device), basename(file));
                 }
@@ -179,7 +180,7 @@ async function main(): Promise<void> {
                 const r = await importer.importToiletNotes(
                     resolve(process.env.INIT_CWD ?? process.cwd(), positionals[0]),
                     values.device,
-                    values.tz ?? 'Europe/Warsaw',
+                    values.tz ?? DEFAULT_EXPORT_TIME_ZONE,
                     Number(values.window ?? DEFAULT_IMPORT_MATCH_WINDOW_SECONDS),
                 );
                 console.log(
