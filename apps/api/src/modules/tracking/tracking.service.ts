@@ -1,13 +1,12 @@
-import {BadRequestException, ConflictException, Injectable, NotFoundException} from '@nestjs/common';
+import {BadRequestException, ConflictException, Injectable} from '@nestjs/common';
 import {Cron, Interval} from '@nestjs/schedule';
 import {ConfigService} from '@nestjs/config';
-import {InjectRedis} from '../../common/decorators/inject-redis.decorator';
-import Redis from 'ioredis';
 import {TrackingRepository} from './tracking.repository';
 import {TrackingSession} from './entities/tracking-session.entity';
 import {WalkSegment} from './entities/walk-segment.entity';
-import {TrackPoint} from './entities/track-point.entity';
 import {SendPointDto} from './dto/send-point.dto';
+import {PointBufferService} from './point-buffer.service';
+import {TrackingAccessService} from './access/tracking-access.service';
 import {TrackingSessionStatus, WalkSegmentStatus} from '@pet-care/shared';
 
 @Injectable()
@@ -15,20 +14,23 @@ export class TrackingService {
     constructor(
         private readonly trackingRepository: TrackingRepository,
         private readonly configService: ConfigService,
-        @InjectRedis() private readonly redis: Redis,
+        private readonly pointBuffer: PointBufferService,
+        private readonly access: TrackingAccessService,
     ) {}
 
     // TrackingSession is created when both parties confirm handover (Phase 3.5)
     // WalkSegments are always created manually by the caretaker regardless of service type
-    async createSession(bookingId: string): Promise<TrackingSession> {
-        const session = await this.trackingRepository.createSession(bookingId);
-        if (!session) return;
-        return session;
+    createSession(bookingId: string): Promise<TrackingSession> {
+        return this.trackingRepository.createSession(bookingId);
     }
 
     async completeSession(bookingId: string): Promise<void> {
         const session = await this.trackingRepository.findSessionByBookingId(bookingId);
         if (!session) return;
+
+        // Same as completeWalkSegment: points still in Redis must reach track_points
+        // before ST_Length, otherwise distanceMeters is too low.
+        await this.pointBuffer.flushSession(session.id);
 
         const openSegments = await this.trackingRepository.findActiveSegmentsBySessionId(session.id);
         for (const segment of openSegments) {
@@ -46,15 +48,10 @@ export class TrackingService {
     }
 
     async startWalkSegment(sessionId: string, caretakerId: string): Promise<WalkSegment> {
-        const session = await this.trackingRepository.findSessionById(sessionId);
-        if (!session) throw new NotFoundException('Сесію трекінгу не знайдено');
+        // 404 if missing, 403 if the user is not this booking's caretaker
+        const session = await this.access.assertSessionCaretaker(sessionId, caretakerId);
         if (session.status !== TrackingSessionStatus.ACTIVE) {
             throw new BadRequestException('Сесія трекінгу не активна');
-        }
-
-        const booking = session.booking;
-        if (booking.caretakerId !== caretakerId) {
-            throw new BadRequestException('Доступ заборонено: ви не є виконавцем цього букінгу');
         }
 
         const existing = await this.trackingRepository.findActiveSegmentBySessionId(sessionId);
@@ -64,32 +61,33 @@ export class TrackingService {
     }
 
     async completeWalkSegment(segmentId: string, caretakerId: string): Promise<WalkSegment> {
-        const segment = await this.trackingRepository.findSegmentById(segmentId);
-        if (!segment) throw new NotFoundException('Прогулянку не знайдено');
+        const segment = await this.access.assertSegmentCaretaker(segmentId, caretakerId);
         if (segment.status !== WalkSegmentStatus.ACTIVE) {
             throw new BadRequestException('Прогулянка вже завершена');
         }
 
-        // Спочатку скидаємо буфер у Postgres — інакше ST_Length над порожньою
-        // таблицею поверне 0, бо точки ще не з'явились у track_points.
-        await this.flushPointBuffer();
+        // Flush this session's buffer first, otherwise ST_Length misses the points
+        // that are still in Redis. Waits for a concurrent interval flush to finish.
+        await this.pointBuffer.flushSession(segment.sessionId);
 
         const distance = await this.trackingRepository.computeSegmentDistance(segmentId);
         await this.trackingRepository.completeSegment(segmentId, distance);
         return this.trackingRepository.findSegmentById(segmentId) as Promise<WalkSegment>;
     }
 
-    async getSessionByBookingId(bookingId: string): Promise<{ session: TrackingSession; segments: WalkSegment[] }> {
-        const session = await this.trackingRepository.findSessionByBookingId(bookingId);
-        if (!session) throw new NotFoundException('Сесію трекінгу не знайдено');
+    async getSessionByBookingId(
+        bookingId: string,
+        userId: string,
+    ): Promise<{ session: TrackingSession; segments: WalkSegment[] }> {
+        const session = await this.access.assertBookingSessionParticipant(bookingId, userId);
         const segments = await this.trackingRepository.findSegmentsBySessionId(session.id);
-        return { session, segments };
+        // The booking relation was loaded only for the access check; keep the old response shape.
+        return { session: { ...session, booking: undefined } as unknown as TrackingSession, segments };
     }
 
-    // У базі координати зберігаються у колонках latitude/longitude, але фронт
-    // (як і WS-події tracking:live-point) використовує короткі lat/lng. Робимо
-    // мепінг тут, щоб обидва канали мали однаковий контракт.
-    async getPoints(sessionId: string, segmentId?: string): Promise<Array<{
+    // The DB stores latitude/longitude, but the frontend (like the WS event
+    // tracking:live-point) uses short lat/lng. Map here so both channels share one contract.
+    async getPoints(sessionId: string, userId: string, segmentId?: string): Promise<Array<{
         id: string;
         sessionId: string;
         walkSegmentId: string | null;
@@ -99,6 +97,7 @@ export class TrackingService {
         speed: number | null;
         timestamp: Date;
     }>> {
+        await this.access.assertSessionParticipant(sessionId, userId);
         const points = await this.trackingRepository.findPointsBySessionId(sessionId, segmentId);
         return points.map(p => ({
             id: p.id,
@@ -112,10 +111,9 @@ export class TrackingService {
         }));
     }
 
-    // Called by WebSocket gateway: buffer point in Redis
-    async bufferPoint(dto: SendPointDto, walkSegmentId: string | null): Promise<void> {
-        const key = `tracking:buffer:${dto.sessionId}`;
-        const point = JSON.stringify({
+    // Called by the WebSocket gateway and the in-app emulator: buffer a point in Redis
+    bufferPoint(dto: SendPointDto, walkSegmentId: string | null): Promise<void> {
+        return this.pointBuffer.push({
             sessionId: dto.sessionId,
             walkSegmentId,
             lat: dto.lat,
@@ -124,25 +122,12 @@ export class TrackingService {
             speed: dto.speed ?? null,
             timestamp: dto.timestamp,
         });
-        await this.redis.rpush(key, point);
     }
 
     // Flush all buffered points from Redis into PostgreSQL every 10 seconds
     @Interval(10000)
-    async flushPointBuffer(): Promise<void> {
-        const keys = await this.redis.keys('tracking:buffer:*');
-        for (const key of keys) {
-            const raw = await this.redis.lrange(key, 0, -1);
-            if (raw.length === 0) continue;
-            await this.redis.del(key);
-
-            const points = raw.map(r => {
-                const p = JSON.parse(r);
-                return { ...p, timestamp: new Date(p.timestamp) };
-            });
-
-            await this.trackingRepository.insertPoints(points);
-        }
+    flushPointBuffer(): Promise<void> {
+        return this.pointBuffer.flushAll();
     }
 
     // Delete background GPS points (walkSegmentId = NULL) older than TTL every hour
@@ -159,6 +144,10 @@ export class TrackingService {
 
     findSessionById(id: string): Promise<TrackingSession | null> {
         return this.trackingRepository.findSessionById(id);
+    }
+
+    findSegmentById(id: string): Promise<WalkSegment | null> {
+        return this.trackingRepository.findSegmentById(id);
     }
 
     findSessionByBookingId(bookingId: string): Promise<TrackingSession | null> {

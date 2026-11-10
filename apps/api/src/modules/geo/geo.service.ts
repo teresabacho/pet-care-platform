@@ -6,6 +6,7 @@ import { GeoRepository } from './geo.repository';
 import { CreateGeofenceDto } from './dto/create-geofence.dto';
 import { Geofence } from './entities/geofence.entity';
 import { TrackingSession } from '../tracking/entities/tracking-session.entity';
+import { TrackingAccessService } from '../tracking/access/tracking-access.service';
 
 const OBFUSCATION_MIN_METERS = 200;
 const OBFUSCATION_MAX_METERS = 500;
@@ -17,6 +18,7 @@ export class GeoService {
         private readonly geoRepository: GeoRepository,
         @InjectRepository(TrackingSession)
         private readonly sessionRepo: Repository<TrackingSession>,
+        private readonly access: TrackingAccessService,
     ) {}
 
     // Детермінований обфускований offset 200–500м для приватної адреси доглядальника.
@@ -52,33 +54,54 @@ export class GeoService {
         return this.geoRepository.createGeofence(dto);
     }
 
-    async getGeofenceBySession(sessionId: string): Promise<Geofence | null> {
+    async getGeofenceBySession(sessionId: string, userId: string): Promise<Geofence | null> {
+        await this.access.assertSessionParticipant(sessionId, userId);
         return this.geoRepository.findBySessionId(sessionId);
     }
 
+    // Only the owner sets the geofence (see createGeofence), so only the owner removes it.
     async deleteGeofence(id: string, userId: string): Promise<void> {
         const geofence = await this.geoRepository.findById(id);
         if (!geofence) throw new NotFoundException('Геозону не знайдено');
+        const session = await this.access.assertSessionParticipant(geofence.sessionId, userId);
+        if (session.booking.ownerId !== userId) {
+            throw new ForbiddenException('Тільки власник може видалити геозону');
+        }
         await this.geoRepository.delete(id);
     }
 
+    // Internal (gateway) — no user context, access is checked by the caller.
     async checkGeofence(lat: number, lng: number, sessionId: string): Promise<boolean> {
         return this.geoRepository.isPointInsideGeofence(lat, lng, sessionId);
     }
 
-    async getWalkStats(segmentId: string) {
+    async getWalkStats(segmentId: string, userId: string) {
+        await this.access.assertSegmentParticipant(segmentId, userId);
         return this.geoRepository.getWalkStats(segmentId);
     }
 
-    async getSessionStats(sessionId: string) {
+    async getSessionStats(sessionId: string, userId: string) {
+        await this.access.assertSessionParticipant(sessionId, userId);
         return this.geoRepository.getSessionStats(sessionId);
     }
 
-    async getRouteGeoJSON(segmentId: string) {
+    async getRouteGeoJSON(segmentId: string, userId: string) {
+        await this.access.assertSegmentParticipant(segmentId, userId);
         return this.geoRepository.getRouteGeoJSON(segmentId);
     }
 
-    async getMaxDeviation(segmentId: string, geofenceId: string): Promise<{ maxDeviationMeters: number }> {
+    async getMaxDeviation(
+        segmentId: string,
+        geofenceId: string,
+        userId: string,
+    ): Promise<{ maxDeviationMeters: number }> {
+        const segment = await this.access.assertSegmentParticipant(segmentId, userId);
+        // The geofence must belong to the same session, otherwise this would reveal
+        // distances to a foreign geofence centre.
+        const geofence = await this.geoRepository.findById(geofenceId);
+        if (!geofence || geofence.sessionId !== segment.sessionId) {
+            throw new NotFoundException('Геозону не знайдено');
+        }
         const maxDeviationMeters = await this.geoRepository.getMaxDeviation(segmentId, geofenceId);
         return { maxDeviationMeters };
     }

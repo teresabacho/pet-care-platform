@@ -3,7 +3,7 @@ import { GeoService } from './geo.service';
 // Pure unit test for obfuscateLocation — exercises only the deterministic offset logic,
 // no DB / DI required. The constructor deps aren't touched by this method.
 describe('GeoService.obfuscateLocation', () => {
-    const service = new GeoService(null as never, null as never);
+    const service = new GeoService(null as never, null as never, null as never);
 
     const lat = 50.45;
     const lng = 30.52;

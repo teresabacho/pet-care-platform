@@ -8,15 +8,24 @@ import { TrackingSession } from './entities/tracking-session.entity';
 import { WalkSegment } from './entities/walk-segment.entity';
 import { TrackPoint } from './entities/track-point.entity';
 import { GeoModule } from '../geo/geo.module';
+import { AuthModule } from '../auth/auth.module';
 import { GpsEmulatorService } from './emulator/gps-emulator.service';
+import { PointBufferService } from './point-buffer.service';
+import { TrackingAccessModule } from './access/tracking-access.module';
 
 @Module({
-    imports: [TypeOrmModule.forFeature([TrackingSession, WalkSegment, TrackPoint]), GeoModule],
+    imports: [
+        TypeOrmModule.forFeature([TrackingSession, WalkSegment, TrackPoint]),
+        GeoModule,
+        AuthModule,
+        TrackingAccessModule,
+    ],
     controllers: [TrackingController],
     providers: [
         TrackingGateway,
         TrackingService,
         TrackingRepository,
+        PointBufferService,
         GpsEmulatorService,
     ],
     exports: [TrackingService, GpsEmulatorService],

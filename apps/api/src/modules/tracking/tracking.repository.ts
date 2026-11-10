@@ -1,10 +1,26 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, IsNull, Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 import { TrackingSession } from './entities/tracking-session.entity';
 import { WalkSegment } from './entities/walk-segment.entity';
 import { TrackPoint } from './entities/track-point.entity';
 import { TrackingSessionStatus, WalkSegmentStatus } from '@pet-care/shared';
+
+// A GPS point as it sits in the Redis buffer (timestamp as ISO string).
+// `id` is assigned when buffered and becomes the track_points primary key,
+// which makes re-inserting the same batch a no-op.
+export interface BufferedPoint {
+    id: string;
+    sessionId: string;
+    walkSegmentId: string | null;
+    lat: number;
+    lng: number;
+    altitude: number | null;
+    speed: number | null;
+    timestamp: string;
+}
+
+export type TrackPointInsert = Omit<BufferedPoint, 'timestamp'> & { timestamp: Date };
 
 @Injectable()
 export class TrackingRepository {
@@ -68,30 +84,27 @@ export class TrackingRepository {
         });
     }
 
-    // Batch insert GPS points using raw SQL for PostGIS ST_SetSRID(ST_MakePoint(lng, lat), 4326)
-    async insertPoints(points: {
-        sessionId: string;
-        walkSegmentId: string | null;
-        lat: number;
-        lng: number;
-        altitude: number | null;
-        speed: number | null;
-        timestamp: Date;
-    }[]): Promise<void> {
+    // Batch insert GPS points using raw SQL for PostGIS ST_SetSRID(ST_MakePoint(lng, lat), 4326).
+    // Idempotent: points carry their own id, so a retried batch never inserts a point twice.
+    async insertPoints(points: TrackPointInsert[]): Promise<void> {
         if (points.length === 0) return;
 
         const values = points.map((_, i) => {
-            const base = i * 7;
-            return `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, ST_SetSRID(ST_MakePoint($${base + 4}, $${base + 3}), 4326))`;
+            const b = i * 8;
+            return `($${b + 1}::uuid, $${b + 2}::uuid, $${b + 3}::uuid, $${b + 4}::float8, $${b + 5}::float8, `
+                + `$${b + 6}::float8, $${b + 7}::float8, $${b + 8}::timestamptz, `
+                + `ST_SetSRID(ST_MakePoint($${b + 5}::float8, $${b + 4}::float8), 4326))`;
         }).join(', ');
 
         const params = points.flatMap(p => [
-            p.sessionId, p.walkSegmentId, p.lat, p.lng,
+            p.id, p.sessionId, p.walkSegmentId, p.lat, p.lng,
             p.altitude, p.speed, p.timestamp,
         ]);
 
         await this.dataSource.query(
-            `INSERT INTO track_points (session_id, walk_segment_id, latitude, longitude, altitude, speed, timestamp, geom) VALUES ${values}`,
+            `INSERT INTO track_points (id, session_id, walk_segment_id, latitude, longitude, altitude, speed, timestamp, geom)
+             VALUES ${values}
+             ON CONFLICT (id) DO NOTHING`,
             params,
         );
     }

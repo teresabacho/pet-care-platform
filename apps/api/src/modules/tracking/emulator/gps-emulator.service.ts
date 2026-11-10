@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger, forwardRef } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TrackingService } from '../tracking.service';
 import { TrackingGateway } from '../tracking.gateway';
+import { WalkSegmentStatus } from '@pet-care/shared';
 
 interface ScenarioPoint {
     lat: number;
@@ -101,6 +102,13 @@ export class GpsEmulatorService {
 
         const timestamp = new Date().toISOString();
         try {
+            // The segment can be closed without stop() (e.g. completeSession on confirm-return).
+            // Do not keep writing points into a finished walk.
+            const segment = await this.tracking.findSegmentById(active.walkSegmentId);
+            if (!segment || segment.status !== WalkSegmentStatus.ACTIVE) {
+                this.stop(sessionId);
+                return;
+            }
             await this.tracking.bufferPoint(
                 {
                     sessionId,

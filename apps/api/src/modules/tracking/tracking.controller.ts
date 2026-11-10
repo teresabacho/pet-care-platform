@@ -1,5 +1,5 @@
 import {
-    Controller, Get, Logger, Param, Patch, Post, Query, UseGuards,
+    Controller, Get, Logger, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -25,13 +25,15 @@ export class TrackingController {
     @ApiOperation({ summary: 'Start a new walk segment (caretaker only)' })
     @ApiResponse({ status: 201, description: 'Walk segment created' })
     @ApiResponse({ status: 400, description: 'Session not active' })
+    @ApiResponse({ status: 403, description: 'Not the caretaker of this booking' })
+    @ApiResponse({ status: 404, description: 'Session not found' })
     @ApiResponse({ status: 409, description: 'Active segment already exists' })
     async startWalkSegment(
-        @Param('sessionId') sessionId: string,
+        @Param('sessionId', ParseUUIDPipe) sessionId: string,
         @CurrentUser('id') caretakerId: string,
     ) {
         const segment = await this.trackingService.startWalkSegment(sessionId, caretakerId);
-        // Не блокуємо створення сегменту якщо emit/emulator зі своєї сторони не подужали.
+        // Do not fail segment creation if the emit or the emulator fails.
         try {
             this.trackingGateway.emitWalkStarted(segment.sessionId, segment.id);
         } catch (err) {
@@ -49,8 +51,10 @@ export class TrackingController {
     @ApiOperation({ summary: 'Complete a walk segment (caretaker only)' })
     @ApiResponse({ status: 200, description: 'Segment completed with distance' })
     @ApiResponse({ status: 400, description: 'Segment already completed' })
+    @ApiResponse({ status: 403, description: 'Not the caretaker of this booking' })
+    @ApiResponse({ status: 404, description: 'Segment not found' })
     async completeWalkSegment(
-        @Param('segmentId') segmentId: string,
+        @Param('segmentId', ParseUUIDPipe) segmentId: string,
         @CurrentUser('id') caretakerId: string,
     ) {
         const segment = await this.trackingService.completeWalkSegment(segmentId, caretakerId);
@@ -68,21 +72,28 @@ export class TrackingController {
     }
 
     @Get('sessions/booking/:bookingId')
-    @ApiOperation({ summary: 'Get tracking session with segments by booking ID' })
+    @ApiOperation({ summary: 'Get tracking session with segments by booking ID (booking participants only)' })
     @ApiResponse({ status: 200, description: 'Session and walk segments' })
+    @ApiResponse({ status: 403, description: 'Not a participant of this booking' })
     @ApiResponse({ status: 404, description: 'Session not found' })
-    getSessionByBookingId(@Param('bookingId') bookingId: string) {
-        return this.trackingService.getSessionByBookingId(bookingId);
+    getSessionByBookingId(
+        @Param('bookingId', ParseUUIDPipe) bookingId: string,
+        @CurrentUser('id') userId: string,
+    ) {
+        return this.trackingService.getSessionByBookingId(bookingId, userId);
     }
 
     @Get('sessions/:sessionId/points')
-    @ApiOperation({ summary: 'Get GPS track points for a session or specific segment' })
+    @ApiOperation({ summary: 'Get GPS track points for a session or specific segment (booking participants only)' })
     @ApiQuery({ name: 'segmentId', required: false, description: 'Filter by walk segment' })
     @ApiResponse({ status: 200, description: 'List of track points' })
+    @ApiResponse({ status: 403, description: 'Not a participant of this booking' })
+    @ApiResponse({ status: 404, description: 'Session not found' })
     getPoints(
-        @Param('sessionId') sessionId: string,
-        @Query('segmentId') segmentId?: string,
+        @Param('sessionId', ParseUUIDPipe) sessionId: string,
+        @CurrentUser('id') userId: string,
+        @Query('segmentId', new ParseUUIDPipe({ optional: true })) segmentId?: string,
     ) {
-        return this.trackingService.getPoints(sessionId, segmentId);
+        return this.trackingService.getPoints(sessionId, userId, segmentId);
     }
 }
