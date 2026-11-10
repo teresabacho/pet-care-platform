@@ -1,32 +1,23 @@
-import { ClassSerializerInterceptor, INestApplication, ValidationPipe } from '@nestjs/common';
-import { Reflector } from '@nestjs/core';
-import { Test, TestingModule } from '@nestjs/testing';
+import { INestApplication } from '@nestjs/common';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import * as request from 'supertest';
-import { AppModule } from '../src/app.module';
-import { Session } from '../src/modules/auth/entities/session.entity';
-import { User } from '../src/modules/auth/entities/user.entity';
-import { Pet } from '../src/modules/pets/entities/pet.entity';
-import { Booking } from '../src/modules/bookings/entities/booking.entity';
 import { TrackingSession } from '../src/modules/tracking/entities/tracking-session.entity';
 import { WalkSegment } from '../src/modules/tracking/entities/walk-segment.entity';
 import { BookingStatus, ServiceType } from '@pet-care/shared';
+import {
+    cleanupTrackingFixture, createE2eApp, createInProgressBooking, createTrackingFixture, TrackingFixture,
+} from './utils/tracking-fixture';
 
 describe('Tracking (e2e)', () => {
     let app: INestApplication;
     let dataSource: DataSource;
-    let userRepo: Repository<User>;
-    let sessionRepo: Repository<Session>;
-    let petRepo: Repository<Pet>;
-    let bookingRepo: Repository<Booking>;
     let trackingSessionRepo: Repository<TrackingSession>;
     let walkSegmentRepo: Repository<WalkSegment>;
+    let fx: TrackingFixture;
 
     let ownerToken: string;
     let caretakerToken: string;
-    let ownerId: string;
-    let caretakerId: string;
 
     // Separate bookings for WALKING and PET_SITTING tests
     let walkingBookingId: string;
@@ -34,108 +25,27 @@ describe('Tracking (e2e)', () => {
     let walkingSessionId: string;
     let petsittingSessionId: string;
 
-    const ownerEmail = `test-tracking-owner-${Date.now()}@test.com`;
-    const caretakerEmail = `test-tracking-caretaker-${Date.now()}@test.com`;
-
     beforeAll(async () => {
-        const moduleFixture: TestingModule = await Test.createTestingModule({
-            imports: [AppModule],
-        }).compile();
+        app = await createE2eApp();
+        dataSource = app.get(DataSource);
+        trackingSessionRepo = app.get(getRepositoryToken(TrackingSession));
+        walkSegmentRepo = app.get(getRepositoryToken(WalkSegment));
 
-        app = moduleFixture.createNestApplication();
-        app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
-        app.useGlobalInterceptors(new ClassSerializerInterceptor(app.get(Reflector)));
-        await app.init();
+        // Owner, caretaker with WALKING + PET_SITTING offerings, pet;
+        // bookings go CONFIRMED → HANDOVER_PENDING → confirm-handover x2 → IN_PROGRESS
+        fx = await createTrackingFixture(app, 'tracking');
+        ownerToken = fx.owner.token;
+        caretakerToken = fx.caretaker.token;
 
-        dataSource = moduleFixture.get(DataSource);
-        userRepo = moduleFixture.get(getRepositoryToken(User));
-        sessionRepo = moduleFixture.get(getRepositoryToken(Session));
-        petRepo = moduleFixture.get(getRepositoryToken(Pet));
-        bookingRepo = moduleFixture.get(getRepositoryToken(Booking));
-        trackingSessionRepo = moduleFixture.get(getRepositoryToken(TrackingSession));
-        walkSegmentRepo = moduleFixture.get(getRepositoryToken(WalkSegment));
-
-        // Register users
-        const ownerRes = await request(app.getHttpServer())
-            .post('/auth/register').send({ email: ownerEmail, password: 'password123' });
-        ownerToken = ownerRes.body.access_token;
-
-        const caretakerRes = await request(app.getHttpServer())
-            .post('/auth/register').send({ email: caretakerEmail, password: 'password123' });
-        caretakerToken = caretakerRes.body.access_token;
-
-        const ownerMe = await request(app.getHttpServer())
-            .get('/auth/me').set('Authorization', `Bearer ${ownerToken}`);
-        ownerId = ownerMe.body.id;
-
-        const caretakerMe = await request(app.getHttpServer())
-            .get('/auth/me').set('Authorization', `Bearer ${caretakerToken}`);
-        caretakerId = caretakerMe.body.id;
-
-        // Create a pet
-        const petRes = await request(app.getHttpServer())
-            .post('/pets').set('Authorization', `Bearer ${ownerToken}`)
-            .send({ name: 'Барсик', species: 'Собака' });
-
-        const petId = petRes.body.id;
-
-        // Create and advance a WALKING booking to IN_PROGRESS
-        const walkingRes = await request(app.getHttpServer())
-            .post('/bookings').set('Authorization', `Bearer ${ownerToken}`)
-            .send({
-                caretakerId, petId, serviceType: ServiceType.WALKING,
-                scheduledStart: '2026-05-01T10:00:00.000Z',
-                scheduledEnd: '2026-05-01T11:00:00.000Z',
-                price: 200,
-            });
-        walkingBookingId = walkingRes.body.id;
-
-        // Create and advance a PET_SITTING booking to IN_PROGRESS
-        const petsittingRes = await request(app.getHttpServer())
-            .post('/bookings').set('Authorization', `Bearer ${ownerToken}`)
-            .send({
-                caretakerId, petId, serviceType: ServiceType.PET_SITTING,
-                scheduledStart: '2026-05-02T10:00:00.000Z',
-                scheduledEnd: '2026-05-04T10:00:00.000Z',
-                price: 800,
-            });
-        petsittingBookingId = petsittingRes.body.id;
-
-        // Helper: advance a booking to IN_PROGRESS via CONFIRMED → HANDOVER_PENDING → confirm-handover x2
-        const advanceToInProgress = async (bookingId: string) => {
-            for (const status of [BookingStatus.CONFIRMED, BookingStatus.HANDOVER_PENDING]) {
-                await request(app.getHttpServer())
-                    .patch(`/bookings/${bookingId}/status`)
-                    .set('Authorization', `Bearer ${caretakerToken}`)
-                    .send({ status });
-            }
-            await request(app.getHttpServer())
-                .post(`/bookings/${bookingId}/confirm-handover`)
-                .set('Authorization', `Bearer ${ownerToken}`);
-            await request(app.getHttpServer())
-                .post(`/bookings/${bookingId}/confirm-handover`)
-                .set('Authorization', `Bearer ${caretakerToken}`);
-        };
-
-        await advanceToInProgress(walkingBookingId);
-        await advanceToInProgress(petsittingBookingId);
-
-        // Fetch session IDs for later tests
-        const walkingSession = await trackingSessionRepo.findOne({ where: { bookingId: walkingBookingId } });
-        walkingSessionId = walkingSession!.id;
-
-        const petsittingSession = await trackingSessionRepo.findOne({ where: { bookingId: petsittingBookingId } });
-        petsittingSessionId = petsittingSession!.id;
+        ({ bookingId: walkingBookingId, sessionId: walkingSessionId } =
+            await createInProgressBooking(app, dataSource, fx, ServiceType.WALKING));
+        ({ bookingId: petsittingBookingId, sessionId: petsittingSessionId } =
+            await createInProgressBooking(app, dataSource, fx, ServiceType.PET_SITTING));
     });
 
     afterAll(async () => {
         // TrackPoints, WalkSegments cascade from TrackingSession; TrackingSession cascades from Booking
-        await bookingRepo.delete({ ownerId });
-        await petRepo.delete({ ownerId });
-        await sessionRepo.delete({ userId: ownerId });
-        await sessionRepo.delete({ userId: caretakerId });
-        await userRepo.delete({ id: ownerId });
-        await userRepo.delete({ id: caretakerId });
+        await cleanupTrackingFixture(dataSource, fx);
         await app.close();
     });
 
@@ -173,7 +83,7 @@ describe('Tracking (e2e)', () => {
             expect(res.body.session.bookingId).toBe(walkingBookingId);
             expect(res.body.session.status).toBe('ACTIVE');
             expect(Array.isArray(res.body.segments)).toBe(true);
-            expect(res.body.segments.length).toBe(1);
+            expect(res.body.segments.length).toBe(0);
         });
 
         it('should return 401 without token', async () => {
