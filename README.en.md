@@ -142,8 +142,10 @@ Web app: `http://localhost:5173`.
 ### 7. (Optional) GPS emulator for tracking tests
 
 ```bash
-cd tools/gps-emulator && pnpm run start
+cd tools/gps-emulator && pnpm run start -- --session <trackingSessionId> --scenario park-walk --token <caretakerAccessToken>
 ```
+
+The `/tracking` WebSocket requires a JWT: `--token` is the access token of the booking's caretaker (`POST /auth/login`). Only that caretaker can send points; only the owner and the caretaker can subscribe.
 
 ## Environment variables
 

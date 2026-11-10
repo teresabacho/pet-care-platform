@@ -44,8 +44,13 @@ console.log(`   Session:  ${sessionId}`);
 console.log(`   Scenario: ${scenario} (${totalGps} GPS points + ${points.length - totalGps} actions)`);
 console.log(`   Interval: ${intervalMs}ms`);
 console.log(`   Server:   ${serverUrl}`);
-if (!token) console.log('No --token provided — start-walk/end-walk actions will be skipped\n');
-else console.log('Token:    provided\n');
+// The /tracking WebSocket requires a JWT of the booking's caretaker (P0-2):
+// without it the server drops the connection and points are rejected.
+if (!token) {
+    console.error('Missing --token: pass the caretaker access JWT (POST /auth/login → access_token)');
+    process.exit(1);
+}
+console.log('Token:    provided\n');
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -69,7 +74,10 @@ async function callRest(method: string, path: string): Promise<{ id: string } | 
 
 // ─── WebSocket connection ─────────────────────────────────────────────────────
 
-const socket: Socket = io(`${serverUrl}/tracking`, { transports: ['websocket'] });
+const socket: Socket = io(`${serverUrl}/tracking`, {
+    transports: ['websocket'],
+    auth: { token },
+});
 
 socket.on('connect', () => {
     console.log(`Connected to WebSocket (${socket.id})\n`);
@@ -78,6 +86,18 @@ socket.on('connect', () => {
 
 socket.on('tracking:geofence-alert', (data: { lat: number; lng: number }) => {
     console.log(`\nGEOFENCE ALERT: pet at (${data.lat.toFixed(4)}, ${data.lng.toFixed(4)}) is outside safe zone!\n`);
+});
+
+// Server-side rejections (wrong user, inactive session, invalid payload)
+socket.on('exception', (err: { message?: string }) => {
+    console.error(`Server rejected event: ${err.message ?? JSON.stringify(err)}`);
+});
+
+socket.on('disconnect', (reason: string) => {
+    if (reason === 'io server disconnect') {
+        console.error('Disconnected by server: token missing, invalid or expired');
+        process.exit(1);
+    }
 });
 
 socket.on('connect_error', (err: Error) => {

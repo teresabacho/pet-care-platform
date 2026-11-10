@@ -142,8 +142,10 @@ cd apps/web && pnpm run dev
 ### 7. (Опційно) GPS-емулятор для тестування трекінгу
 
 ```bash
-cd tools/gps-emulator && pnpm run start
+cd tools/gps-emulator && pnpm run start -- --session <trackingSessionId> --scenario park-walk --token <caretakerAccessToken>
 ```
+
+WebSocket `/tracking` вимагає JWT: `--token` — access-токен виконавця цього букінгу (`POST /auth/login`). Надсилати точки може лише виконавець, підписатися — лише власник і виконавець.
 
 ## Змінні оточення
 
