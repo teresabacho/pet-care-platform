@@ -51,9 +51,9 @@ export class GpsEmulatorService {
         private readonly gateway: TrackingGateway,
         config: ConfigService,
     ) {
-        // У продакшені автоемуляція має бути вимкнена. Дефолт — увімкнено,
-        // бо це dev-проект з диплому без реального GPS-трекера.
-        this.enabled = config.get<string>('ENABLE_GPS_EMULATOR', '1') !== '0';
+        // Off by default: real devices now report positions, so fake points must not
+        // be mixed in unless explicitly requested with ENABLE_GPS_EMULATOR=1.
+        this.enabled = config.get<string>('ENABLE_GPS_EMULATOR', '0') === '1';
     }
 
     start(sessionId: string, walkSegmentId: string): void {
