@@ -44,7 +44,7 @@ const USAGE = `Usage:
   pnpm devices list
   pnpm devices add --email <user email> --type TRACKER|PHONE --protocol tlt2h|osmand --external-id <id> --name <name> [--model <model>] [--pet <pet name>]
   pnpm devices import-api [--days N | --from YYYY-MM-DD [--to YYYY-MM-DD]] [--device <name>]
-  pnpm devices import-files <file or folder>... [--device <name>] [--tz UTC]
+  pnpm devices import-files <file or folder>... [--device <name>] [--tz Europe/Warsaw]
   pnpm devices import-toilets <notes file> --device <name> [--tz Europe/Warsaw] [--window 300]`;
 
 function mask(id: string): string {
