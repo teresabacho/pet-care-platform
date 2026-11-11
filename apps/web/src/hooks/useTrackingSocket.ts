@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react'
 import { io, Socket } from 'socket.io-client'
 import { useAuthStore } from '../store/authStore'
+import { socketTarget } from '../lib/api-config'
 
-const WS_URL = 'http://localhost:3000/tracking'
+const WS = socketTarget('/tracking')
 
 export interface LivePoint {
   lat: number
@@ -32,7 +33,8 @@ export function useTrackingSocket({
   useEffect(() => {
     if (!sessionId || !accessToken) return
 
-    const socket = io(WS_URL, {
+    const socket = io(WS.url, {
+      path: WS.path,
       auth: { token: accessToken },
       reconnection: true,
       reconnectionAttempts: Infinity,

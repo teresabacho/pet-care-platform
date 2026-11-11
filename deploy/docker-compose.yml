@@ -1,4 +1,5 @@
-# Production stack on the VPS: API with the GPS receiver + PostgreSQL/PostGIS + Redis + Caddy (HTTPS).
+# Production stack on the VPS: API with the GPS receiver + PostgreSQL/PostGIS + Redis + Caddy (HTTPS,
+# also serves the web site as static files from ./site/current — no extra container, ~0 RAM).
 # Lives in /opt/petcare on the server next to `app-secrets` (created by init-secrets.sh, never in git)
 # and `host.conf` (PUBLIC_HOST=...). Images are built on the Mac and shipped with deploy.sh.
 name: petcare
@@ -68,6 +69,8 @@ services:
       - "443:443"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Web build (deploy.sh). The parent folder is mounted so swapping `current` is seen at once.
+      - ./site:/srv/site:ro
       - caddy_data:/data
       - caddy_config:/config
 

@@ -1,11 +1,28 @@
 # HTTPS with an automatic Let's Encrypt certificate for PUBLIC_HOST (from host.conf).
+# One host, three parts:
+#   /osmand…  → phone receiver (Traccar Client), unchanged
+#   /api/…    → REST API and Socket.IO (/api/socket.io), prefix stripped; the web is built with VITE_API_URL=/api
+#   the rest  → the web site: static files from ./site/current (deploy.sh), unknown paths → index.html (SPA)
 {$PUBLIC_HOST} {
 	encode gzip
+
 	# Traccar Client may use https://<host>/osmand instead of http://<host>:5055.
 	handle_path /osmand* {
 		reverse_proxy api:5055
 	}
-	handle {
+
+	handle_path /api/* {
 		reverse_proxy api:3000
+	}
+
+	handle {
+		root * /srv/site/current
+		# Hashed bundles never change; index.html must always be fresh so a deploy shows up at once.
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		@html not path /assets/*
+		header @html Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
 	}
 }

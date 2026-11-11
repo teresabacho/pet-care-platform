@@ -137,7 +137,7 @@ API стартує на `http://localhost:3000`. Swagger-документаці�
 cd apps/web && pnpm run dev
 ```
 
-Веб-застосунок: `http://localhost:5173`.
+Веб-застосунок: `http://localhost:5173`. Адреса API береться з `VITE_API_URL` (за замовчуванням `http://localhost:3000`; на сервері сайт збирається з `VITE_API_URL=/api`, див. `deploy/Caddyfile`).
 
 ### 7. (Опційно) GPS-емулятор для тестування трекінгу
 

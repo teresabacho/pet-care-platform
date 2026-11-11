@@ -137,7 +137,7 @@ The API starts on `http://localhost:3000`. Swagger docs: `http://localhost:3000/
 cd apps/web && pnpm run dev
 ```
 
-Web app: `http://localhost:5173`.
+Web app: `http://localhost:5173`. The API address comes from `VITE_API_URL` (default `http://localhost:3000`; on the server the site is built with `VITE_API_URL=/api`, see `deploy/Caddyfile`).
 
 ### 7. (Optional) GPS emulator for tracking tests
 

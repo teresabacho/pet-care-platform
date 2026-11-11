@@ -2,12 +2,13 @@ import axios from 'axios'
 import type { AxiosError, InternalAxiosRequestConfig } from 'axios'
 import { useAuthStore } from '../store/authStore'
 import { authService } from './auth.service'
+import { API_URL } from '../lib/api-config'
 
 
 type RetryableRequest = InternalAxiosRequestConfig & { _retry?: boolean }
 
 export const apiClient = axios.create({
-  baseURL: 'http://localhost:3000',
+  baseURL: API_URL,
   headers: { 'Content-Type': 'application/json' },
 })
 
