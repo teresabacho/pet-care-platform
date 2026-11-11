@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
+import { addBaseTileLayer } from '@/lib/map-tiles'
 import {
   ArrowLeft,
   Loader2,
@@ -233,16 +234,7 @@ export default function BookingTrackingPage() {
     if (loading || !booking || !session) return
     if (!mapRef.current || mapInstance.current) return
     const map = L.map(mapRef.current).setView(defaultCenter, 13)
-    L.tileLayer(
-      'https://{s}.basemaps.cartocdn.com/rastertiles/voyager_labels_under/{z}/{x}/{y}{r}.png',
-      {
-        attribution:
-          '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
-        subdomains: 'abcd',
-        maxZoom: 20,
-        detectRetina: true,
-      },
-    ).addTo(map)
+    addBaseTileLayer(map)
     trackLayer.current = L.layerGroup().addTo(map)
     mapInstance.current = map
     setTimeout(() => map.invalidateSize(), 100)

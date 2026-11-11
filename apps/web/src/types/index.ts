@@ -278,6 +278,9 @@ export interface Booking {
   actualEnd: string | null
   price: string
   notes: string | null
+  locationAddress?: string | null
+  locationLatitude?: number | null
+  locationLongitude?: number | null
   handoverConfirmedByOwner: boolean
   handoverConfirmedByCaretaker: boolean
   returnConfirmedByOwner: boolean
@@ -304,6 +307,10 @@ export interface CreateBookingDto {
   scheduledStart: string
   scheduledEnd: string
   notes?: string
+  /** Place of the service; required for every service except BOARDING. */
+  address?: string
+  latitude?: number
+  longitude?: number
 }
 
 export interface ReviewsStats {

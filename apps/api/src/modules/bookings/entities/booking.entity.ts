@@ -42,6 +42,20 @@ export class Booking {
     @Column({ type: 'timestamp', name: 'scheduled_end' })
     scheduledEnd: Date;
 
+    // Where the service happens: the address the owner picked in the booking form (map point or
+    // geocoded address text) — both stored, so nothing is geocoded again later. Used by the
+    // reachability check (OSRM travel time between neighbouring bookings).
+    // Null only for BOARDING (the pet stays at the sitter's place → CaretakerProfile service
+    // location, not copied here so a private sitter address is not exposed) and legacy rows.
+    @Column({ type: 'text', nullable: true, name: 'location_address' })
+    locationAddress: string | null;
+
+    @Column({ type: 'float', nullable: true, name: 'location_latitude' })
+    locationLatitude: number | null;
+
+    @Column({ type: 'float', nullable: true, name: 'location_longitude' })
+    locationLongitude: number | null;
+
     @Column({ type: 'timestamp', nullable: true, name: 'actual_start' })
     actualStart: Date | null;
 

@@ -1,11 +1,7 @@
 import { useState } from 'react'
 import { ChevronDown } from 'lucide-react'
-import {
-  COUNTRY_LABELS,
-  COUNTRY_NOMINATIM_CODES,
-  Country,
-  SUPPORTED_COUNTRIES,
-} from '@pet-care/shared'
+import { COUNTRY_LABELS, Country, SUPPORTED_COUNTRIES } from '@pet-care/shared'
+import { geocodingService } from '@/services/geocoding.service'
 import { useCaretakerOnboardingStore } from '../../store/caretakerOnboardingStore'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -19,24 +15,8 @@ import {
 } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
 
-interface NominatimSearchResult {
-  lat: string
-  lon: string
-  display_name: string
-  address?: {
-    road?: string
-    pedestrian?: string
-    house_number?: string
-    suburb?: string
-    city?: string
-    town?: string
-    village?: string
-    country_code?: string
-  }
-}
-
 // Адреса проживання користувача (User-level). Без карти — просто текстовий
-// пошук через Nominatim, який заповнює street/city/country. Карта (Step 3)
+// пошук через наш геокодер (проксі до Nominatim), який заповнює street/city/country. Карта (Step 3)
 // потрібна лише для адреси послуг, де нам важлива точка для геопошуку.
 export function UserAddressSection() {
   const { formData, setField } = useCaretakerOnboardingStore()
@@ -63,33 +43,18 @@ export function UserAddressSection() {
     setSearching(true)
     setSearchError(null)
     try {
-      const params = new URLSearchParams({
-        q: query,
-        format: 'json',
-        addressdetails: '1',
-        limit: '1',
-        countrycodes: COUNTRY_NOMINATIM_CODES[selectedCountry],
-        'accept-language': 'uk',
-      })
-      const res = await fetch(`https://nominatim.openstreetmap.org/search?${params}`)
-      const data = (await res.json()) as NominatimSearchResult[]
+      const data = await geocodingService.search(query.trim(), { countries: [selectedCountry] })
       if (data.length === 0) {
         setSearchError('Адресу не знайдено — спробуйте інше формулювання')
         return
       }
       const [first] = data
-      setField('userAddressLabel', first.display_name)
-      setQuery(first.display_name)
-      const a = first.address
-      if (a) {
-        const inferredStreet = [a.road ?? a.pedestrian, a.house_number]
-          .filter(Boolean)
-          .join(', ')
-        if (inferredStreet) setField('userStreet', inferredStreet)
-        const inferredCity = a.city ?? a.town ?? a.village ?? a.suburb
-        if (inferredCity) setField('userCity', inferredCity)
-        if (a.country_code) setField('userCountry', a.country_code.toUpperCase())
-      }
+      setField('userAddressLabel', first.displayName)
+      setQuery(first.displayName)
+      if (first.street) setField('userStreet', first.street)
+      const inferredCity = first.city ?? first.district
+      if (inferredCity) setField('userCity', inferredCity)
+      if (first.countryCode) setField('userCountry', first.countryCode)
     } catch {
       setSearchError('Не вдалося звʼязатись з геокодером')
     } finally {

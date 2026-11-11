@@ -5,9 +5,14 @@ import {
     IsArray,
     IsDate,
     IsEnum,
+    IsLatitude,
+    IsLongitude,
     IsOptional,
     IsString,
     IsUUID,
+    MaxLength,
+    MinLength,
+    ValidateIf,
 } from 'class-validator';
 import { ServiceType } from '@pet-care/shared';
 
@@ -53,4 +58,28 @@ export class CreateBookingDto {
     @IsOptional()
     @IsString()
     notes?: string;
+
+    // Місце надання послуги. Обовʼязкове для всіх послуг, крім BOARDING (тоді — адреса ситера).
+    // Клієнт не вводить координати вручну: точку дає карта або геокодер (GET /geocoding/*).
+    @ApiPropertyOptional({
+        example: 'вулиця Городоцька, 15, Львів',
+        description: 'Адреса місця надання послуги (обовʼязкова, крім BOARDING)',
+    })
+    @ValidateIf((o: CreateBookingDto) => o.serviceType !== ServiceType.BOARDING)
+    @IsString()
+    @MinLength(3)
+    @MaxLength(300)
+    address?: string;
+
+    @ApiPropertyOptional({ example: 49.8397, description: 'Широта точки (обовʼязкова, крім BOARDING)' })
+    @ValidateIf((o: CreateBookingDto) => o.serviceType !== ServiceType.BOARDING)
+    @Type(() => Number)
+    @IsLatitude()
+    latitude?: number;
+
+    @ApiPropertyOptional({ example: 24.0297, description: 'Довгота точки (обовʼязкова, крім BOARDING)' })
+    @ValidateIf((o: CreateBookingDto) => o.serviceType !== ServiceType.BOARDING)
+    @Type(() => Number)
+    @IsLongitude()
+    longitude?: number;
 }

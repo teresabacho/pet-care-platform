@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react'
+import { geocodingService } from '@/services/geocoding.service'
 
 const memCache = new Map<string, string>()
 const inflight = new Map<string, Promise<string | null>>()
-let lastRequestAt = 0
-const NOMINATIM_GAP_MS = 1100
 
 function coordKey(lat: number, lng: number): string {
   return `${lat.toFixed(4)},${lng.toFixed(4)}`
@@ -25,30 +24,18 @@ function writePersistent(key: string, value: string): void {
   }
 }
 
+/** "Львів, Сихів" — city and district, via our geocoding proxy (it rate-limits Nominatim). */
 async function fetchLabel(lat: number, lng: number): Promise<string | null> {
-  const wait = Math.max(0, NOMINATIM_GAP_MS - (Date.now() - lastRequestAt))
-  if (wait > 0) await new Promise((r) => setTimeout(r, wait))
-  lastRequestAt = Date.now()
-
-  const url = `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json&accept-language=uk&zoom=14`
-  const res = await fetch(url, { headers: { 'Accept-Language': 'uk' } })
-  if (!res.ok) return null
-  const data = (await res.json()) as {
-    address?: {
-      city?: string
-      town?: string
-      village?: string
-      suburb?: string
-      neighbourhood?: string
-      city_district?: string
-      state?: string
-    }
+  try {
+    const place = await geocodingService.reverse(lat, lng)
+    const city = place.city ?? place.state
+    const district = place.district
+    if (city && district) return `${city}, ${district}`
+    return city ?? district ?? null
+  } catch {
+    // 404 (nothing there) or geocoder down — the card simply shows no label.
+    return null
   }
-  const a = data.address ?? {}
-  const city = a.city ?? a.town ?? a.village ?? a.state ?? null
-  const district = a.suburb ?? a.neighbourhood ?? a.city_district ?? null
-  if (city && district) return `${city}, ${district}`
-  return city ?? district ?? null
 }
 
 async function geocode(lat: number, lng: number): Promise<string | null> {

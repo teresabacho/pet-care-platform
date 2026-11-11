@@ -17,6 +17,10 @@ import { serviceOfferingsService } from '../services/service-offerings.service'
 import { petsService } from '../services/pets.service'
 import { bookingsService } from '../services/bookings.service'
 import {
+  BookingLocationPicker,
+  type BookingLocation,
+} from '@/components/booking/BookingLocationPicker'
+import {
   ADDON_PRICE_UNIT_LABELS,
   PRICE_UNIT_LABELS,
   SERVICE_TYPE_LABELS,
@@ -85,6 +89,7 @@ export default function BookingCreatePage() {
   const [scheduledStart, setScheduledStart] = useState<Date>(defaultStart)
   const [scheduledEnd, setScheduledEnd] = useState<Date>(defaultEnd)
   const [notes, setNotes] = useState('')
+  const [location, setLocation] = useState<BookingLocation | null>(null)
 
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -197,6 +202,12 @@ export default function BookingCreatePage() {
       setError('Кінець має бути після початку')
       return
     }
+    // BOARDING happens at the sitter's place; every other service needs the owner's address.
+    const needsLocation = activeServiceType !== ServiceType.BOARDING
+    if (needsLocation && !location) {
+      setError('Вкажіть адресу, де надаватиметься послуга')
+      return
+    }
     if (!caretakerId) return
 
     setSubmitting(true)
@@ -210,6 +221,13 @@ export default function BookingCreatePage() {
         scheduledStart: scheduledStart.toISOString(),
         scheduledEnd: scheduledEnd.toISOString(),
         notes: notes.trim() || undefined,
+        ...(needsLocation && location
+          ? {
+              address: location.address,
+              latitude: location.latitude,
+              longitude: location.longitude,
+            }
+          : {}),
       })
       navigate(`/bookings?highlight=${booking.id}`)
     } catch (err) {
@@ -449,6 +467,20 @@ export default function BookingCreatePage() {
             />
           </div>
         </section>
+
+        {/* Location */}
+        {activeServiceType === ServiceType.BOARDING ? (
+          <section className="rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-sm text-zinc-600">
+            Перетримка відбувається за адресою ситера — вказувати свою адресу не потрібно.
+          </section>
+        ) : (
+          <section className="flex flex-col gap-1.5">
+            <Label htmlFor="bk-address" className="text-sm font-semibold text-zinc-900">
+              Адреса
+            </Label>
+            <BookingLocationPicker value={location} onChange={setLocation} />
+          </section>
+        )}
 
         {/* Addons */}
         {activeOffering && (activeOffering.addons?.length ?? 0) > 0 && (

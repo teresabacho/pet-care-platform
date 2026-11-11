@@ -158,6 +158,9 @@ describe('Bookings (e2e)', () => {
                     addonIds: [addonId],
                     scheduledStart: '2026-04-01T10:00:00.000Z',
                     scheduledEnd: '2026-04-01T11:00:00.000Z',
+                    address: 'площа Ринок, 1, Львів',
+                    latitude: 49.8419,
+                    longitude: 24.0315,
                     notes: 'Тестовий вигул',
                 })
                 .expect(201);
@@ -179,6 +182,9 @@ describe('Bookings (e2e)', () => {
                     tierId: walkingTierId,
                     scheduledStart: '2026-04-01T10:00:00.000Z',
                     scheduledEnd: '2026-04-01T11:00:00.000Z',
+                    address: 'площа Ринок, 1, Львів',
+                    latitude: 49.8419,
+                    longitude: 24.0315,
                 })
                 .expect(401);
         });
@@ -280,6 +286,9 @@ describe('Bookings (e2e)', () => {
                     tierId: petSittingTierId,
                     scheduledStart: '2026-06-01T10:00:00.000Z',
                     scheduledEnd: '2026-06-03T10:00:00.000Z',
+                    address: 'площа Ринок, 1, Львів',
+                    latitude: 49.8419,
+                    longitude: 24.0315,
                 });
             const otherId = otherRes.body.id;
 
