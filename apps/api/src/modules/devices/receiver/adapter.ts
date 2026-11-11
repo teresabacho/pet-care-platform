@@ -1,4 +1,4 @@
-import { DeviceProtocol } from '@pet-care/shared';
+import { DeviceCommandType, DeviceProtocol } from '@pet-care/shared';
 import { RawPosition } from '../import/raw-position';
 
 // "New tracker = new adapter": every device protocol the receiver understands is one
@@ -11,7 +11,12 @@ export interface DecodedMessage {
     externalId: string;
     // May be empty: heartbeats, command replies, rows without coordinates.
     positions: RawPosition[];
+    // Text of a command reply, e.g. "MODE,1,10,OK" (MT710 "#<IMEI>#REPLY#MODE,1,10,OK##").
+    reply?: string;
 }
+
+/** Preset command texts a protocol understands (device control, [K1]). */
+export type CommandPresets = Partial<Record<Exclude<DeviceCommandType, DeviceCommandType.CUSTOM>, string>>;
 
 interface AdapterBase {
     // Traccar protocol name, the same value as Device.protocol.
@@ -29,6 +34,10 @@ export interface TcpAdapter extends AdapterBase {
     decode(frame: string, receivedAt: Date): DecodedMessage | null;
     /** Optional reply written back to the device after a decoded frame. */
     ack?(message: DecodedMessage): string | null;
+    /** Present when the device accepts downlink commands over its open connection. */
+    readonly commandPresets?: CommandPresets;
+    /** Command text → exact string written to the socket (latin1). */
+    encodeCommand?(text: string): string;
 }
 
 export interface HttpRequestData {

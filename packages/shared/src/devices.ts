@@ -74,3 +74,71 @@ export interface CreateToiletEventRequest {
     longitude?: number;
     note?: string;
 }
+
+// ── Device control ([K1]) ────────────────────────────────────────────────
+
+// Preset commands map to protocol-specific text on the server (MT710: MODE,1,10 …).
+// CUSTOM sends the given text as is (admins only).
+export enum DeviceCommandType {
+    START_WALK = 'START_WALK',
+    STOP_WALK = 'STOP_WALK',
+    WALK_60_MIN = 'WALK_60_MIN',
+    CUSTOM = 'CUSTOM',
+}
+
+// PENDING — queued until the device connects; SENT — written to the device connection;
+// FAILED — write error or expired in the queue.
+export enum DeviceCommandStatus {
+    PENDING = 'PENDING',
+    SENT = 'SENT',
+    FAILED = 'FAILED',
+}
+
+export interface CreateDeviceCommandRequest {
+    type: DeviceCommandType;
+    // Required for CUSTOM, ignored otherwise.
+    text?: string;
+}
+
+export interface DeviceCommandDto {
+    id: string;
+    deviceId: string;
+    type: DeviceCommandType;
+    text: string;
+    status: DeviceCommandStatus;
+    createdAt: string;
+    sentAt: string | null;
+    // The device answered "<command>,OK" (MT710 REPLY frame).
+    acknowledgedAt: string | null;
+    failedAt: string | null;
+    error: string | null;
+}
+
+// Technical state of a device. Never contains coordinates (serves support diagnostics).
+export interface DeviceStatusDto {
+    deviceId: string;
+    // Open connection, or a message within the last few minutes.
+    online: boolean;
+    // An open TCP connection right now (trackers; phones talk over HTTP and are never "connected").
+    connected: boolean;
+    lastMessageAt: string | null;
+    // Fix time of the newest stored position (time only).
+    lastFixAt: string | null;
+    batteryLevel: number | null;
+    batteryVoltage: number | null;
+    // Not reported by tlt2h / osmand today; kept for future adapters.
+    signal: number | null;
+    // The device is online but its recent messages carry no new GPS fix.
+    waitingForGps: boolean;
+    lastCommand: DeviceCommandDto | null;
+}
+
+// Owner-only: the newest stored position.
+export interface DeviceLastPositionDto {
+    deviceId: string;
+    fixTime: string;
+    latitude: number;
+    longitude: number;
+    speedKnots: number | null;
+    course: number | null;
+}

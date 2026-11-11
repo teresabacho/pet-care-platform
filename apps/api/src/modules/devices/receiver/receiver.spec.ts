@@ -1,14 +1,15 @@
 import { connect } from 'net';
-import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { DeviceProtocol, PositionSource } from '@pet-care/shared';
 import { DecodedMessage, maskId } from './adapter';
 import { Tlt2hAdapter } from './tlt2h.adapter';
-import { ReceiverServer } from './receiver.server';
 import { POSITIONS_RECEIVED_EVENT, ReceiverService } from './receiver.service';
 import { DevicesService } from '../devices.service';
 import { DevicePositionsRepository } from '../device-positions.repository';
 import { RawPosition } from '../import/raw-position';
+import { DeviceStatusService } from '../control/device-status.service';
+import { DeviceCommandsService } from '../control/device-commands.service';
+import { makeServer } from './receiver.fixture-spec';
 
 // Synthetic data only: a made-up IMEI and a spot near Lviv (49.8, 24.0).
 const IMEI = '860000000000001';
@@ -109,12 +110,16 @@ describe('ReceiverService', () => {
         const devices = { findByExternalId: jest.fn().mockResolvedValue(device) };
         const repo = { insertMany: jest.fn(async (_id: string, _s: PositionSource, rows: RawPosition[]) => rows.length) };
         const events = { emit: jest.fn() };
+        const status = { recordMessage: jest.fn().mockResolvedValue(undefined) };
+        const commands = { acknowledge: jest.fn().mockResolvedValue(true) };
         const service = new ReceiverService(
             devices as unknown as DevicesService,
             repo as unknown as DevicePositionsRepository,
             events as unknown as EventEmitter2,
+            status as unknown as DeviceStatusService,
+            commands as unknown as DeviceCommandsService,
         );
-        return { service, devices, repo, events };
+        return { service, devices, repo, events, status, commands };
     };
     const message = (): DecodedMessage =>
         adapter.decode(frame('AUTO', [fixLine('083000.00'), fixLine('083000.00'), '#36$GPRMC,,V,,,,,,,,,,A*5C']), RECEIVED)!;
@@ -137,6 +142,30 @@ describe('ReceiverService', () => {
         expect(inactive.repo.insertMany).not.toHaveBeenCalled();
     });
 
+    it('records the device state (no coordinates): new fix, battery; no-fix messages mark waiting for GPS', async () => {
+        const { service, status } = make({ id: 'dev-1', isActive: true });
+        await service.ingest(adapter, message());
+        expect(status.recordMessage).toHaveBeenLastCalledWith('dev-1', {
+            receivedAt: RECEIVED,
+            newFix: true,
+            noFix: false,
+            // newest row that reports battery: the trailing no-fix row "#36"
+            batteryVoltage: 3.6,
+            batteryLevel: null,
+        });
+        const noFix = adapter.decode(frame('AUTO', ['#39#262,03,8CE6,A672$GPRMC,115419.00,V,,,,,,,050180,,,A*7D']), RECEIVED)!;
+        await service.ingest(adapter, noFix);
+        expect(status.recordMessage).toHaveBeenLastCalledWith('dev-1', expect.objectContaining({ newFix: false, noFix: true, batteryVoltage: 3.9 }));
+    });
+
+    it('passes a command reply to the command queue', async () => {
+        const { service, commands, status } = make({ id: 'dev-1', isActive: true });
+        const reply = adapter.decode(`#${IMEI}#REPLY#MODE,1,10,OK`, RECEIVED)!;
+        expect(await service.ingest(adapter, reply)).toMatchObject({ status: 'stored', inserted: 0 });
+        expect(commands.acknowledge).toHaveBeenCalledWith('dev-1', 'MODE,1,10,OK', expect.any(Date));
+        expect(status.recordMessage).toHaveBeenCalledWith('dev-1', expect.objectContaining({ newFix: false, noFix: false }));
+    });
+
     it('masks device ids to the last 4 characters', () => {
         expect(maskId(IMEI)).toBe('…0001');
     });
@@ -145,10 +174,7 @@ describe('ReceiverService', () => {
 describe('ReceiverServer (TCP)', () => {
     it('stores frames sent over a real socket, split across chunks', async () => {
         const ingest = jest.fn().mockResolvedValue({ status: 'stored' });
-        const server = new ReceiverServer(
-            { ingest } as unknown as ReceiverService,
-            new ConfigService({}),
-        );
+        const server = makeServer({ ingest } as unknown as ReceiverService);
         const port = await server.start(new Tlt2hAdapter(), 0);
         try {
             const text = frame('AUTO', [fixLine('083000.00')]) + frame('AUTO', [fixLine('083010.00')]);

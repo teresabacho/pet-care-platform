@@ -3,7 +3,9 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PositionSource } from '@pet-care/shared';
 import { DevicesService } from '../devices.service';
 import { DevicePositionsRepository } from '../device-positions.repository';
-import { cleanPositions, CleaningStats } from '../import/raw-position';
+import { cleanPositions, CleaningStats, findWaitingForFix, RawPosition } from '../import/raw-position';
+import { DeviceStatusService } from '../control/device-status.service';
+import { DeviceCommandsService } from '../control/device-commands.service';
 import { DecodedMessage, maskId, ProtocolAdapter } from './adapter';
 
 export const POSITIONS_RECEIVED_EVENT = 'devices.positions-received';
@@ -28,6 +30,8 @@ export class ReceiverService {
         private readonly devices: DevicesService,
         private readonly positions: DevicePositionsRepository,
         private readonly events: EventEmitter2,
+        private readonly status: DeviceStatusService,
+        private readonly commands: DeviceCommandsService,
     ) {}
 
     async ingest(adapter: ProtocolAdapter, message: DecodedMessage): Promise<IngestResult> {
@@ -50,10 +54,35 @@ export class ReceiverService {
             `${tag}: rows=${stats.input} kept=${stats.kept} inserted=${inserted} ` +
                 `noFix=${stats.noFix} badTime=${stats.badTime} duplicate=${stats.duplicateFixTime}`,
         );
+        await this.status.recordMessage(device.id, {
+            receivedAt: message.positions[0]?.serverTime ?? new Date(),
+            newFix: inserted > 0,
+            // Rows came but none brought a new fix: no-fix rows (MT710 "V", 1980) or a repeated old fix.
+            noFix:
+                message.positions.length > 0 &&
+                inserted === 0 &&
+                (stats.noFix + stats.badTime > 0 || findWaitingForFix(message.positions).length > 0),
+            ...latestBattery(message.positions),
+        });
+        if (message.reply !== undefined) {
+            const matched = await this.commands.acknowledge(device.id, message.reply, new Date());
+            this.logger.log(`${tag}: command reply (${matched ? 'matched' : 'no matching command'})`);
+        }
         if (inserted > 0) {
             const event: PositionsReceivedEvent = { deviceId: device.id, inserted };
             this.events.emit(POSITIONS_RECEIVED_EVENT, event);
         }
         return { status: 'stored', deviceId: device.id, inserted, stats };
     }
+}
+
+/** Battery of the newest row that reports it (no-fix rows carry battery too). */
+function latestBattery(rows: RawPosition[]): { batteryVoltage: number | null; batteryLevel: number | null } {
+    let batteryVoltage: number | null = null;
+    let batteryLevel: number | null = null;
+    for (const r of rows) {
+        if (r.batteryVoltage !== null) batteryVoltage = r.batteryVoltage;
+        if (r.batteryLevel !== null) batteryLevel = r.batteryLevel;
+    }
+    return { batteryVoltage, batteryLevel };
 }

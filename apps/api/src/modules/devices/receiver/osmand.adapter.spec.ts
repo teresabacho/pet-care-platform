@@ -1,8 +1,7 @@
-import { ConfigService } from '@nestjs/config';
 import { DeviceProtocol } from '@pet-care/shared';
 import { DecodedMessage, HttpRequestData } from './adapter';
 import { OsmandAdapter } from './osmand.adapter';
-import { ReceiverServer } from './receiver.server';
+import { makeServer } from './receiver.fixture-spec';
 import { ReceiverService } from './receiver.service';
 
 // Synthetic data only: a made-up client identifier and a spot near Lviv (49.8, 24.0).
@@ -105,7 +104,7 @@ describe('ReceiverServer (HTTP)', () => {
             .fn()
             .mockResolvedValueOnce({ status: 'stored' })
             .mockResolvedValueOnce({ status: 'unknown-device' });
-        const server = new ReceiverServer({ ingest } as unknown as ReceiverService, new ConfigService({}));
+        const server = makeServer({ ingest } as unknown as ReceiverService);
         const port = await server.start(adapter, 0);
         try {
             const url = `http://127.0.0.1:${port}/?id=${ID}&lat=49.8&lon=24.0&timestamp=1794387015`;
