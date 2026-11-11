@@ -53,7 +53,10 @@ hard window start, soft window end (`--lateness-weight`, default 100 per second)
 `GUIDED_LOCAL_SEARCH` until `--time-limit`. OR-Tools routing has no random seed: the search is
 deterministic, only the number of iterations within the time limit depends on machine speed
 (`--solution-limit` gives a speed-independent stop). `--exact` enumerates all orders for n ≤ 8 as a
-reference optimum. The solution JSON has the `RoutingSolution` shape plus an `ortools` block
+reference optimum. `--violation-penalty-min N` adds a fixed cost per late client worth N minutes of
+lateness (each client becomes an on-time node with a hard window end and a late node, exactly one
+visited; arcs into the late node cost the penalty); this model has twice the nodes and needs ~10 s for
+20 clients. The solution JSON has the `RoutingSolution` shape plus an `ortools` block
 (status, objective, number of improving solutions, time to the best one, first-solution metrics).
 
 ## 3. JSON format (solver-agnostic)
