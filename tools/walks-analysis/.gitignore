@@ -1,0 +1,6 @@
+.venv/
+__pycache__/
+.pytest_cache/
+# Real walks, home location and reference-loop geometry: never committed.
+local/
+out/
