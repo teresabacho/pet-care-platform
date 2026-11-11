@@ -304,7 +304,7 @@ def plot_tradeoff(runs: list[dict[str, Any]], file: Path, size: int) -> None:
         if p10:
             ax.plot([p10[0]], [p10[1]], linestyle="none", marker="D", markersize=8, markerfacecolor="white",
                     markeredgewidth=2, color=COLORS["ortools-vp30-10s"], label="OR-Tools 10 с, штраф 30 хв")
-            ax.annotate("30 хв, 10 с", p10, xytext=(0, -16), textcoords="offset points",
+            ax.annotate("30 хв, 10 с", p10, xytext=(0, -30), textcoords="offset points",
                         fontsize=8, color=MUTED, ha="center")
         g = point(scenario, "greedy-earliest")
         if g:
