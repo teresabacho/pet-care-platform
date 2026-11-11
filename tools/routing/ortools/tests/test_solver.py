@@ -108,3 +108,47 @@ def test_rejects_invalid_order():
     instance = make_instance(line_matrix(2), [(8 * H, 9 * H)] * 2)
     with pytest.raises(ValueError):
         evaluate_route(instance, [1, 1])
+
+
+VP30 = 30 * 60 * 100  # fixed cost of one late client = 30 minutes of lateness
+
+
+def random_tight_day(seed, n=5):
+    rng = random.Random(seed)
+    points = [(rng.uniform(0, 10), rng.uniform(0, 10)) for _ in range(n + 1)]
+    durations = [[int(300 * (abs(a[0] - b[0]) + abs(a[1] - b[1]))) for b in points] for a in points]
+    windows = []
+    for _ in range(n):
+        start = 9 * H + rng.randrange(0, 6) * 1800
+        windows.append((start, start + H))
+    return make_instance(durations, windows, service=rng.choice([2700, 3600]))
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_violation_penalty_matches_exact_optimum(seed):
+    instance = random_tight_day(seed)
+    options = OrToolsOptions(time_limit_s=1, violation_penalty=VP30)
+    solution = solve_ortools(instance, options)
+    _, exact_cost = solve_exact(instance, violation_penalty=VP30)
+    assert solution["ortools"]["objectiveCheck"] == exact_cost
+    assert solution["ortools"]["objective"] == exact_cost
+
+
+def test_violation_penalty_trades_late_minutes_for_fewer_late_clients():
+    # Find a tight day where the two objectives disagree; then OR-Tools must follow each objective.
+    for seed in range(200):
+        instance = random_tight_day(seed)
+        minutes_order, _ = solve_exact(instance)
+        count_order, _ = solve_exact(instance, violation_penalty=VP30)
+        by_minutes = evaluate_route(instance, minutes_order)["metrics"]
+        by_count = evaluate_route(instance, count_order)["metrics"]
+        if by_count["violatedWindows"] < by_minutes["violatedWindows"]:
+            break
+    else:
+        pytest.fail("no day with a trade-off among 200 seeds")
+    assert by_count["totalLateness"] > by_minutes["totalLateness"]
+    plain = solve_ortools(instance, OrToolsOptions(time_limit_s=1))["metrics"]
+    counted = solve_ortools(instance, OrToolsOptions(time_limit_s=1, violation_penalty=VP30))["metrics"]
+    assert plain["violatedWindows"] == by_minutes["violatedWindows"]
+    assert counted["violatedWindows"] == by_count["violatedWindows"]
+    assert counted["totalLateness"] > plain["totalLateness"]

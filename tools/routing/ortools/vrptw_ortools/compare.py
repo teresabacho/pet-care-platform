@@ -28,16 +28,27 @@ SCENARIO_TITLES = {
     "realistic": "Реалістичний (прогулянки 20–30 хв)",
     "overloaded": "Перевантажений (30–60 хв, стрес-тест)",
 }
-SOLVERS = ["greedy-nearest", "greedy-earliest", "ortools-1s", "ortools-10s"]
+# Every variant in the summary table; ortools-vp<N>-1s = fixed penalty per late client worth N minutes.
+SOLVERS = [
+    "greedy-nearest", "greedy-earliest", "ortools-1s", "ortools-10s",
+    "ortools-vp10-1s", "ortools-vp30-1s", "ortools-vp60-1s",
+]
+# Bar charts: 1 s and 10 s give the same routes, so only 1 s; the penalty variant at its main weight.
+CHART_SOLVERS = ["greedy-nearest", "greedy-earliest", "ortools-1s", "ortools-vp30-1s"]
 # Fixed categorical order (validated reference palette, light mode), never cycled.
 COLORS = {
     "greedy-nearest": "#2a78d6",
     "greedy-earliest": "#eb6834",
     "ortools-1s": "#1baf7a",
     "ortools-10s": "#eda100",
+    "ortools-vp30-1s": "#6250d6",
 }
-BASELINE = "greedy-earliest"
-CHALLENGER = "ortools-10s"
+# (baseline, challenger) pairs compared day by day.
+PAIRS = [
+    ("greedy-earliest", "ortools-10s"),
+    ("greedy-earliest", "ortools-vp30-1s"),
+    ("ortools-1s", "ortools-vp30-1s"),
+]
 TEXT = "#0b0b0b"
 MUTED = "#52514e"
 GRID = "#e4e3df"
@@ -56,22 +67,24 @@ def main(argv: list[str] | None = None) -> int:
     _write_csv(out / "all-runs.csv", runs)
     summary = summarize(runs)
     _write_csv(out / "summary.csv", summary)
-    paired = paired_comparison(runs)
-    _write_csv(out / "paired-ortools10-vs-greedy-earliest.csv", paired)
-    (out / "summary.md").write_text(
-        "## Середні за днями\n\n"
-        + markdown(summary)
-        + f"\n\n## Попарно: {CHALLENGER} проти {BASELINE} (ті самі дні)\n\n"
-        + markdown(paired)
-        + "\n"
-    )
+    text = "## Середні за днями\n\n" + markdown(summary)
+    paired_tables = []
+    for base, challenger in PAIRS:
+        paired = paired_comparison(runs, base, challenger)
+        paired_tables.append(paired)
+        _write_csv(out / f"paired-{challenger}-vs-{base}.csv", paired)
+        text += f"\n\n## Попарно: {challenger} проти {base} (ті самі дні)\n\n" + markdown(paired)
+    (out / "summary.md").write_text(text + "\n")
     plot_metric(runs, out / "violated-share.png", "violated_windows", "Частка клієнтів із порушеним вікном, %", share=True)
     plot_metric(runs, out / "lateness.png", "lateness_min", "Сумарне запізнення за день, хв (середнє)")
     plot_metric(runs, out / "distance.png", "distance_km", "Довжина маршруту, км (середнє)")
     plot_compute(runs, out / "compute-time.png")
+    plot_tradeoff(runs, out / "tradeoff-n20.png", size=20)
     print(markdown(summary))
     print()
-    print(markdown(paired))
+    for paired in paired_tables:
+        print(markdown(paired))
+        print()
     print(f"\n→ {out}")
     return 0
 
@@ -142,7 +155,7 @@ def summarize(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return rows
 
 
-def paired_comparison(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def paired_comparison(runs: list[dict[str, Any]], base: str, challenger: str) -> list[dict[str, Any]]:
     by_key = {(r["scenario"], r["instance"], r["solver"]): r for r in runs}
     rows = []
     for scenario in SCENARIOS:
@@ -151,9 +164,9 @@ def paired_comparison(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
         )
         for size in sorted({s for s, _ in instances}):
             pairs = [
-                (by_key[(scenario, i, BASELINE)], by_key[(scenario, i, CHALLENGER)])
+                (by_key[(scenario, i, base)], by_key[(scenario, i, challenger)])
                 for s, i in instances
-                if s == size and (scenario, i, BASELINE) in by_key and (scenario, i, CHALLENGER) in by_key
+                if s == size and (scenario, i, base) in by_key and (scenario, i, challenger) in by_key
             ]
             if not pairs:
                 continue
@@ -164,12 +177,18 @@ def paired_comparison(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     "scenario": scenario,
                     "size": size,
                     "days": len(pairs),
-                    "ortools_less_late": sum(1 for b, c in pairs if c["lateness_min"] < b["lateness_min"]),
+                    "base": base,
+                    "challenger": challenger,
+                    "challenger_less_late": sum(1 for b, c in pairs if c["lateness_min"] < b["lateness_min"]),
                     "same_lateness": sum(1 for b, c in pairs if c["lateness_min"] == b["lateness_min"]),
-                    "ortools_more_late": sum(1 for b, c in pairs if c["lateness_min"] > b["lateness_min"]),
+                    "challenger_more_late": sum(1 for b, c in pairs if c["lateness_min"] > b["lateness_min"]),
                     "lateness_change_pct": _r(100 * (ch_late - base_late) / base_late, 1) if base_late else "",
-                    "violated_greedy": int(sum(b["violated_windows"] for b, _ in pairs)),
-                    "violated_ortools": int(sum(c["violated_windows"] for _, c in pairs)),
+                    "violated_base": int(sum(b["violated_windows"] for b, _ in pairs)),
+                    "violated_challenger": int(sum(c["violated_windows"] for _, c in pairs)),
+                    "challenger_fewer_violations": sum(1 for b, c in pairs if c["violated_windows"] < b["violated_windows"]),
+                    "challenger_more_violations": sum(1 for b, c in pairs if c["violated_windows"] > b["violated_windows"]),
+                    "max_lateness_base_mean": _r(statistics.mean(b["max_lateness_min"] for b, _ in pairs), 1),
+                    "max_lateness_challenger_mean": _r(statistics.mean(c["max_lateness_min"] for _, c in pairs), 1),
                     "distance_change_pct_mean": _r(
                         statistics.mean(100 * (c["distance_km"] - b["distance_km"]) / b["distance_km"] for b, c in pairs), 1
                     ),
@@ -195,8 +214,8 @@ def plot_metric(runs: list[dict[str, Any]], file: Path, key: str, title: str, sh
     fig, axes = plt.subplots(1, 2, figsize=(11, 4.2), sharey=True)
     for ax, scenario in zip(axes, SCENARIOS):
         sizes = sorted({k[1] for k in groups if k[0] == scenario})
-        width = 0.8 / len(SOLVERS)
-        for s_i, solver in enumerate(SOLVERS):
+        width = 0.8 / len(CHART_SOLVERS)
+        for s_i, solver in enumerate(CHART_SOLVERS):
             values = []
             for size in sizes:
                 g = groups.get((scenario, size, solver), [])
@@ -206,7 +225,7 @@ def plot_metric(runs: list[dict[str, Any]], file: Path, key: str, title: str, sh
                     values.append(100 * sum(r[key] for r in g) / sum(r["size"] for r in g))
                 else:
                     values.append(_mean(g, key))
-            xs = [i + (s_i - (len(SOLVERS) - 1) / 2) * width for i in range(len(sizes))]
+            xs = [i + (s_i - (len(CHART_SOLVERS) - 1) / 2) * width for i in range(len(sizes))]
             bars = ax.bar(xs, values, width * 0.9, color=COLORS[solver], label=solver, edgecolor="white", linewidth=1)
             for bar, v in zip(bars, values):
                 ax.annotate(_fmt(v), (bar.get_x() + bar.get_width() / 2, bar.get_height()),
@@ -249,6 +268,46 @@ def plot_compute(runs: list[dict[str, Any]], file: Path) -> None:
     ax.set_title("Час обчислення: медіана (лінія) і окремі дні (точки)", fontsize=11, color=TEXT, loc="left")
     _style(ax)
     ax.legend(frameon=False, fontsize=8, loc="upper left", bbox_to_anchor=(0, 0.9))
+    fig.tight_layout()
+    fig.savefig(file, dpi=160)
+    plt.close(fig)
+
+
+def plot_tradeoff(runs: list[dict[str, Any]], file: Path, size: int) -> None:
+    """Share of late clients vs total late minutes: OR-Tools penalty sweep (0 / 10 / 30 / 60 min) and greedy."""
+    groups = _groups(runs)
+    sweep = [("ortools-1s", "0"), ("ortools-vp10-1s", "10"), ("ortools-vp30-1s", "30"), ("ortools-vp60-1s", "60")]
+
+    def point(scenario: str, solver: str) -> tuple[float, float] | None:
+        g = groups.get((scenario, size, solver))
+        if not g:
+            return None
+        share = 100 * sum(r["violated_windows"] for r in g) / sum(r["size"] for r in g)
+        return share, _mean(g, "lateness_min")
+
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4.2))
+    for ax, scenario in zip(axes, SCENARIOS):
+        pts = [(point(scenario, solver), label) for solver, label in sweep]
+        pts = [(p, label) for p, label in pts if p]
+        if pts:
+            ax.plot([p[0] for p, _ in pts], [p[1] for p, _ in pts], color=COLORS["ortools-vp30-1s"],
+                    linewidth=2, marker="o", markersize=8, label="OR-Tools 1 с, штраф за запізнення клієнта")
+            for (x, y), label in pts:
+                ax.annotate(f"{label} хв", (x, y), xytext=(7, 4), textcoords="offset points", fontsize=8, color=MUTED)
+        g = point(scenario, "greedy-earliest")
+        if g:
+            ax.plot([g[0]], [g[1]], linestyle="none", marker="s", markersize=9, color=COLORS["greedy-earliest"],
+                    label="greedy-earliest")
+            ax.annotate("greedy-earliest", g, xytext=(7, 4), textcoords="offset points", fontsize=8, color=MUTED)
+        ax.set_xlabel("Частка клієнтів із порушеним вікном, %", color=TEXT)
+        ax.set_title(SCENARIO_TITLES[scenario], fontsize=10, color=TEXT, loc="left")
+        ax.set_xlim(left=0)
+        ax.set_ylim(bottom=0)
+        _style(ax)
+    axes[0].set_ylabel("Сумарне запізнення за день, хв", color=TEXT)
+    axes[0].legend(frameon=False, fontsize=8, loc="upper left")
+    fig.suptitle(f"{size} клієнтів: менше запізнених клієнтів чи менше хвилин запізнення (середні за 10 днів)",
+                 fontsize=12, color=TEXT, x=0.01, ha="left")
     fig.tight_layout()
     fig.savefig(file, dpi=160)
     plt.close(fig)

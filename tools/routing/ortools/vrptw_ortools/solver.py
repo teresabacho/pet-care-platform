@@ -14,9 +14,18 @@ Model (soft time windows, the same rules as `evaluateRoute()`):
 - returning home after the shift end costs `overtime_weight` per second;
 - arc cost = travel time in seconds.
 
-Objective = travel time + lateness_weight * total lateness + overtime_weight * overtime.
+Objective = travel time + lateness_weight * total lateness + overtime_weight * overtime
+(+ violation_penalty * number of late clients, see below).
 With the default weights (100) one second of lateness costs as much as 100 seconds of driving,
 so the solver first removes lateness and only then shortens the route.
+
+Optional fixed penalty per violated window (`violation_penalty` > 0). OR-Tools routing has no
+step cost on a cumul, so every client gets two alternative nodes at the same place
+(a mandatory disjunction: exactly one is visited):
+- the on-time copy, whose window end is hard;
+- the late copy, with the soft window end as above; every arc INTO it costs `violation_penalty`.
+So a late visit costs penalty + lateness_weight * seconds late. With `violation_penalty` = 0 the
+plain model (one node per client) is built.
 
 The search is single-threaded and deterministic for a fixed iteration count; OR-Tools routing has
 no random seed. With a time limit the number of iterations depends on machine speed, so results on
@@ -27,13 +36,13 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
 
 from ortools.constraint_solver import pywrapcp, routing_enums_pb2
 
 from .evaluate import evaluate_route
 
-SOLVER_VERSION = "1.0.0"
+SOLVER_VERSION = "1.1.0"
 SCHEMA_VERSION = 1
 # Long enough for overloaded days whose lateness runs far past midnight.
 HORIZON = 48 * 3600
@@ -69,6 +78,8 @@ class OrToolsOptions:
     metaheuristic: str = "guided_local_search"
     lateness_weight: int = 100
     overtime_weight: int = 100
+    # Fixed cost per late client, in objective units (0 = only per-second lateness).
+    violation_penalty: int = 0
     # Stop after this many solutions (0 = no limit). Makes a run independent of machine speed.
     solution_limit: int = 0
 
@@ -89,6 +100,7 @@ def objective(instance: dict[str, Any], order: list[int], options: OrToolsOption
         m["totalTravelTime"]
         + options.lateness_weight * m["totalLateness"]
         + options.overtime_weight * m["overtime"]
+        + options.violation_penalty * m["violatedWindows"]
     )
 
 
@@ -104,16 +116,25 @@ def solve_ortools(instance: dict[str, Any], options: OrToolsOptions | None = Non
         # The experiments always return home; an open route needs a free return arc in the model.
         raise NotImplementedError("returnToDepot=false is not supported")
 
+    penalty = options.violation_penalty
+    # Nodes 0..n: depot and clients; with a violation penalty, n+1..2n are the clients' late copies.
+    copies = n if penalty > 0 else 0
+
+    def client_of(node: int) -> int:
+        return node - n if node > n else node
+
     started = time.perf_counter()
-    manager = pywrapcp.RoutingIndexManager(n + 1, 1, 0)
+    manager = pywrapcp.RoutingIndexManager(n + 1 + copies, 1, 0)
     routing = pywrapcp.RoutingModel(manager)
 
     def travel_cb(from_index: int, to_index: int) -> int:
-        return durations[manager.IndexToNode(from_index)][manager.IndexToNode(to_index)]
+        to_node = manager.IndexToNode(to_index)
+        cost = durations[client_of(manager.IndexToNode(from_index))][client_of(to_node)]
+        return cost + penalty if to_node > n else cost
 
     def time_cb(from_index: int, to_index: int) -> int:
-        i = manager.IndexToNode(from_index)
-        return service[i] + durations[i][manager.IndexToNode(to_index)]
+        i = client_of(manager.IndexToNode(from_index))
+        return service[i] + durations[i][client_of(manager.IndexToNode(to_index))]
 
     travel = routing.RegisterTransitCallback(travel_cb)
     transit = routing.RegisterTransitCallback(time_cb)
@@ -122,10 +143,19 @@ def solve_ortools(instance: dict[str, Any], options: OrToolsOptions | None = Non
     time_dim = routing.GetDimensionOrDie("Time")
 
     for node, client in enumerate(clients, start=1):
-        index = manager.NodeToIndex(node)
         window = client["timeWindow"]
-        time_dim.CumulVar(index).SetMin(window["start"])
-        time_dim.SetCumulVarSoftUpperBound(index, window["end"], options.lateness_weight)
+        if copies:
+            on_time = manager.NodeToIndex(node)
+            late = manager.NodeToIndex(node + n)
+            time_dim.CumulVar(on_time).SetRange(window["start"], window["end"])
+            time_dim.CumulVar(late).SetMin(window["start"])
+            time_dim.SetCumulVarSoftUpperBound(late, window["end"], options.lateness_weight)
+            # Negative penalty = mandatory: exactly one of the two copies is visited.
+            routing.AddDisjunction([on_time, late], -1, 1)
+        else:
+            index = manager.NodeToIndex(node)
+            time_dim.CumulVar(index).SetMin(window["start"])
+            time_dim.SetCumulVarSoftUpperBound(index, window["end"], options.lateness_weight)
 
     start = routing.Start(0)
     end = routing.End(0)
@@ -142,7 +172,7 @@ def solve_ortools(instance: dict[str, Any], options: OrToolsOptions | None = Non
         if not progress.history or cost < progress.history[-1][1]:
             progress.history.append((time.perf_counter() - started, cost))
         if progress.first_order is None:
-            progress.first_order = _current_order(routing, manager)
+            progress.first_order = _current_order(routing, manager, client_of)
 
     routing.AddAtSolutionCallback(on_solution)
 
@@ -162,7 +192,7 @@ def solve_ortools(instance: dict[str, Any], options: OrToolsOptions | None = Non
     order = []
     index = routing.Start(0)
     while not routing.IsEnd(index):
-        node = manager.IndexToNode(index)
+        node = client_of(manager.IndexToNode(index))
         if node != 0:
             order.append(node)
         index = assignment.Value(routing.NextVar(index))
@@ -182,6 +212,7 @@ def solve_ortools(instance: dict[str, Any], options: OrToolsOptions | None = Non
                 "metaheuristic": options.metaheuristic,
                 "latenessWeight": options.lateness_weight,
                 "overtimeWeight": options.overtime_weight,
+                "violationPenalty": options.violation_penalty,
                 "solutionLimit": options.solution_limit,
             },
         },
@@ -202,11 +233,13 @@ def solve_ortools(instance: dict[str, Any], options: OrToolsOptions | None = Non
     }
 
 
-def _current_order(routing: pywrapcp.RoutingModel, manager: pywrapcp.RoutingIndexManager) -> list[int]:
+def _current_order(
+    routing: pywrapcp.RoutingModel, manager: pywrapcp.RoutingIndexManager, client_of: Callable[[int], int]
+) -> list[int]:
     order = []
     index = routing.Start(0)
     while not routing.IsEnd(index):
-        node = manager.IndexToNode(index)
+        node = client_of(manager.IndexToNode(index))
         if node != 0:
             order.append(node)
         index = routing.NextVar(index).Value()

@@ -39,6 +39,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--metaheuristic", choices=sorted(METAHEURISTIC), default="guided_local_search")
     parser.add_argument("--lateness-weight", type=int, default=100)
     parser.add_argument("--overtime-weight", type=int, default=100)
+    parser.add_argument(
+        "--violation-penalty-min",
+        type=float,
+        default=0,
+        help="fixed cost per late client, in minutes of lateness (0 = off); cost = min * 60 * lateness weight",
+    )
     parser.add_argument("--solution-limit", type=int, default=0, help="0 = only the time limit")
     parser.add_argument("--label", default=None, help="solver name in CSV (default ortools-<limit>s)")
     parser.add_argument(
@@ -52,6 +58,7 @@ def main(argv: list[str] | None = None) -> int:
         metaheuristic=args.metaheuristic,
         lateness_weight=args.lateness_weight,
         overtime_weight=args.overtime_weight,
+        violation_penalty=int(round(args.violation_penalty_min * 60 * args.lateness_weight)),
         solution_limit=args.solution_limit,
     )
     label = args.label or f"ortools-{args.time_limit:g}s"
@@ -78,7 +85,9 @@ def main(argv: list[str] | None = None) -> int:
         solution = solve_ortools(instance, options)
         solution["solver"]["name"] = label
         if args.exact and len(instance["clients"]) <= MAX_EXACT_SIZE:
-            _, exact_cost = solve_exact(instance, options.lateness_weight, options.overtime_weight)
+            _, exact_cost = solve_exact(
+                instance, options.lateness_weight, options.overtime_weight, options.violation_penalty
+            )
             solution["ortools"]["exactObjective"] = exact_cost
         (out / "solutions" / f"{instance['id']}.{label}.json").write_text(
             json.dumps(solution, indent=2) + "\n"
