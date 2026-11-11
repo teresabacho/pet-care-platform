@@ -9,8 +9,9 @@ PY=tools/routing/ortools/.venv/bin/python
 SEED=${SEED:-2026}
 DAYS=${DAYS:-10}
 LIMITS=${LIMITS:-"1 10"}
-# Fixed penalty per late client, in minutes of lateness (OR-Tools, 1 s): 30 = main, 10 / 60 = sensitivity.
-VPS=${VPS:-"30 10 60"}
+# Fixed penalty per late client: "<minutes of lateness>:<time limit, s>". 30 min with 10 s is the main
+# penalty variant (the 1 s runs do not converge for 20 clients); 10 / 30 / 60 min with 1 s = sensitivity.
+VPS=${VPS:-"30:10 30:1 10:1 60:1"}
 
 if [[ ! -x $PY ]]; then
   python3 -m venv tools/routing/ortools/.venv
@@ -32,12 +33,15 @@ for scenario in overloaded realistic; do
     pnpm --filter @pet-care/routing-experiments check -- \
       --instances "$inst" --solutions "$res/ortools-${limit}s/solutions"
   done
-  for vp in $VPS; do
+  for spec in $VPS; do
+    vp=${spec%%:*}
+    limit=${spec##*:}
+    label="ortools-vp${vp}-${limit}s"
     (cd tools/routing/ortools && .venv/bin/python -m vrptw_ortools.cli \
-      --in "$inst" --out "$res/ortools-vp${vp}-1s" --time-limit 1 --violation-penalty-min "$vp" \
-      --label "ortools-vp${vp}-1s" --exact)
+      --in "$inst" --out "$res/$label" --time-limit "$limit" --violation-penalty-min "$vp" \
+      --label "$label" --exact)
     pnpm --filter @pet-care/routing-experiments check -- \
-      --instances "$inst" --solutions "$res/ortools-vp${vp}-1s/solutions"
+      --instances "$inst" --solutions "$res/$label/solutions"
   done
 done
 

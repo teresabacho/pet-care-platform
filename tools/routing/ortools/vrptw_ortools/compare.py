@@ -31,23 +31,25 @@ SCENARIO_TITLES = {
 # Every variant in the summary table; ortools-vp<N>-1s = fixed penalty per late client worth N minutes.
 SOLVERS = [
     "greedy-nearest", "greedy-earliest", "ortools-1s", "ortools-10s",
-    "ortools-vp10-1s", "ortools-vp30-1s", "ortools-vp60-1s",
+    "ortools-vp30-10s", "ortools-vp10-1s", "ortools-vp30-1s", "ortools-vp60-1s",
 ]
-# Bar charts: 1 s and 10 s give the same routes, so only 1 s; the penalty variant at its main weight.
-CHART_SOLVERS = ["greedy-nearest", "greedy-earliest", "ortools-1s", "ortools-vp30-1s"]
+# Bar charts: the plain model gives the same routes at 1 s and 10 s, so only 1 s; the penalty variant
+# at its main weight and 10 s (it does not converge in 1 s for 20 clients).
+CHART_SOLVERS = ["greedy-nearest", "greedy-earliest", "ortools-1s", "ortools-vp30-10s"]
 # Fixed categorical order (validated reference palette, light mode), never cycled.
 COLORS = {
     "greedy-nearest": "#2a78d6",
     "greedy-earliest": "#eb6834",
     "ortools-1s": "#1baf7a",
     "ortools-10s": "#eda100",
+    "ortools-vp30-10s": "#6250d6",
     "ortools-vp30-1s": "#6250d6",
 }
 # (baseline, challenger) pairs compared day by day.
 PAIRS = [
     ("greedy-earliest", "ortools-10s"),
-    ("greedy-earliest", "ortools-vp30-1s"),
-    ("ortools-1s", "ortools-vp30-1s"),
+    ("greedy-earliest", "ortools-vp30-10s"),
+    ("ortools-10s", "ortools-vp30-10s"),
 ]
 TEXT = "#0b0b0b"
 MUTED = "#52514e"
@@ -298,6 +300,12 @@ def plot_tradeoff(runs: list[dict[str, Any]], file: Path, size: int) -> None:
                 dx, dy, ha = offsets[label]
                 ax.annotate(f"{label} хв", (x, y), xytext=(dx, dy), textcoords="offset points",
                             fontsize=8, color=MUTED, ha=ha)
+        p10 = point(scenario, "ortools-vp30-10s")
+        if p10:
+            ax.plot([p10[0]], [p10[1]], linestyle="none", marker="D", markersize=8, markerfacecolor="white",
+                    markeredgewidth=2, color=COLORS["ortools-vp30-10s"], label="OR-Tools 10 с, штраф 30 хв")
+            ax.annotate("30 хв, 10 с", p10, xytext=(0, -16), textcoords="offset points",
+                        fontsize=8, color=MUTED, ha="center")
         g = point(scenario, "greedy-earliest")
         if g:
             ax.plot([g[0]], [g[1]], linestyle="none", marker="s", markersize=9, color=COLORS["greedy-earliest"],
@@ -305,13 +313,13 @@ def plot_tradeoff(runs: list[dict[str, Any]], file: Path, size: int) -> None:
             ax.annotate("greedy-earliest", g, xytext=(7, 4), textcoords="offset points", fontsize=8, color=MUTED)
         ax.set_xlabel("Частка клієнтів із порушеним вікном, %", color=TEXT)
         ax.set_title(SCENARIO_TITLES[scenario], fontsize=10, color=TEXT, loc="left")
-        tops = [p[1] for p, _ in pts] + ([g[1]] if g else [])
+        tops = [p[1] for p, _ in pts] + ([g[1]] if g else []) + ([p10[1]] if p10 else [])
         ax.set_xlim(left=0)
         ax.set_ylim(0, max(tops) * 1.15)
         _style(ax)
     axes[0].set_ylabel("Сумарне запізнення за день, хв", color=TEXT)
     handles, labels = axes[0].get_legend_handles_labels()
-    fig.legend(handles, labels, frameon=False, fontsize=8, loc="lower center", ncol=2)
+    fig.legend(handles, labels, frameon=False, fontsize=8, loc="lower center", ncol=3)
     fig.suptitle(f"{size} клієнтів: менше запізнених клієнтів чи менше хвилин запізнення (середні за 10 днів)",
                  fontsize=12, color=TEXT, x=0.01, ha="left")
     fig.tight_layout(rect=(0, 0.06, 1, 1))
