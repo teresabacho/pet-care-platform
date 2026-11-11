@@ -56,6 +56,8 @@ export interface RoutingInstanceMeta {
   size: number;
   seed?: number;
   generator?: string;
+  /** Generator scenario, e.g. 'overloaded' (default params) or 'realistic' (shorter walks). */
+  scenario?: string;
   /** Map / OSRM provenance, copied into the experiment log. */
   dataset?: Record<string, string>;
   createdAt?: string;

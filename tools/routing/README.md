@@ -23,9 +23,41 @@ prepared too, for a "neighbourhood sitter" scenario.
 
 ```bash
 pnpm --filter @pet-care/routing-experiments matrix -- --n 5 --seed 1          # N×N time/distance matrix
-pnpm --filter @pet-care/routing-experiments generate -- --sizes 5,10,20 --days 10 --seed 2026
-pnpm --filter @pet-care/routing-experiments greedy                             # → data/routing/results/greedy
+pnpm --filter @pet-care/routing-experiments generate -- --sizes 5,10,20 --days 10 --seed 2026 --scenario realistic
+pnpm --filter @pet-care/routing-experiments greedy -- --in data/routing/instances/car/realistic --out data/routing/results/realistic/greedy
+pnpm --filter @pet-care/routing-experiments check -- --instances <dir> --solutions <dir>/solutions   # re-score with evaluateRoute()
+tools/routing/run-comparison.sh                # everything below: both scenarios, greedy + OR-Tools 1 s / 10 s, tables, charts
 ```
+
+Scenarios (`--scenario`, decision OI-019 «в»): `overloaded` — generator defaults (walks 30/45/60 min,
+20 clients do not fit into the shift; same ids as the 2026-11-10 greedy baseline); `realistic` —
+the same points and windows with walks 20/25/30 min (ids end in `-r`). Instances go to
+`data/routing/instances/<profile>/<scenario>/`.
+
+## 2a. OR-Tools solver (Python)
+
+```bash
+python3 -m venv tools/routing/ortools/.venv
+tools/routing/ortools/.venv/bin/pip install -r tools/routing/ortools/requirements.txt
+cd tools/routing/ortools
+.venv/bin/python -m vrptw_ortools.cli --in data/routing/instances/car/realistic/lviv-n20-s22026-r.json   # → stdout
+.venv/bin/python -m vrptw_ortools.cli --in data/routing/instances/car/realistic \
+    --out data/routing/results/realistic/ortools-10s --time-limit 10 --exact
+.venv/bin/python -m pytest                       # unit tests
+.venv/bin/python -m vrptw_ortools.compare        # tables + PNG charts → data/routing/comparison
+```
+
+Paths are relative to the repo root. Model: one vehicle, "Time" dimension (cumul = start of the walk),
+hard window start, soft window end (`--lateness-weight`, default 100 per second), soft shift end
+(`--overtime-weight`, 100), arc cost = travel time; first solution `PATH_CHEAPEST_ARC`, then
+`GUIDED_LOCAL_SEARCH` until `--time-limit`. OR-Tools routing has no random seed: the search is
+deterministic, only the number of iterations within the time limit depends on machine speed
+(`--solution-limit` gives a speed-independent stop). `--exact` enumerates all orders for n ≤ 8 as a
+reference optimum. `--violation-penalty-min N` adds a fixed cost per late client worth N minutes of
+lateness (each client becomes an on-time node with a hard window end and a late node, exactly one
+visited; arcs into the late node cost the penalty); this model has twice the nodes and needs ~10 s for
+20 clients. The solution JSON has the `RoutingSolution` shape plus an `ortools` block
+(status, objective, number of improving solutions, time to the best one, first-solution metrics).
 
 ## 3. JSON format (solver-agnostic)
 
