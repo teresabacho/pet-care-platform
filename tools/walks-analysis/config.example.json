@@ -1,0 +1,11 @@
+{
+  "_comment": "Copy to local/config.json (git-excluded) and put real values there. Times need a UTC offset. Values below are synthetic (near Lviv), not a real location.",
+  "home": { "lat": 49.8, "lon": 24.0, "trim_m": 250 },
+  "loops": {
+    "stadium-a": { "type": "stadium", "center": [49.805, 24.01], "bearing_deg": 15 }
+  },
+  "walks": [
+    { "id": "2026-11-10-evening", "device": "mt710_dog", "start": "2026-11-10T21:30:00+01:00", "end": "2026-11-10T22:20:00+01:00", "kind": "walk", "note": "evening walk" },
+    { "id": "ref-1", "device": "mt710_dog", "start": "2026-11-20T10:00:00+01:00", "end": "2026-11-20T10:20:00+01:00", "kind": "reference", "loop": "stadium-a", "laps": 3 }
+  ]
+}

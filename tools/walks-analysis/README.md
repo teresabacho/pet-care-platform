@@ -1,0 +1,83 @@
+# walks-analysis
+
+Analysis of real dog walks for the thesis: **track cleaning** (task G) now, **DBSCAN stops** (task H)
+next. Python, reads the local dev DB read-only.
+
+## Setup
+
+```bash
+cd tools/walks-analysis
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python -m pytest -q
+```
+
+The local stack must be running (Docker container `petcare-postgres`) and walks imported with the
+devices CLI. The DB is read through `docker exec … psql`, so no credentials are needed
+(override with `PETCARE_PG_CONTAINER`, `PETCARE_PG_DB`, `PETCARE_PG_USER`).
+
+## Local config (never committed)
+
+Copy `config.example.json` to `local/config.json` (`local/` is git-ignored) and fill in:
+
+- `walks` — one entry per walk: `device` (`devices.name`), `start` / `end` **with a UTC offset**,
+  `kind` (`walk` or `reference`), and for reference walks `loop` + `laps`. Take walks from
+  your own walk log: a recording session is not automatically a walk
+  (e.g. phone data on 2026-11-10 was walking at home). `detect_walks()` splits a device's fixes at
+  time gaps to help find candidates.
+- `loops` — reference loops: `{"type": "stadium", "center": [lat, lon], "bearing_deg": …}` (a
+  standard 400 m track, lane 1: 2 × 84.39 m + 2 × π × 36.80 m) or
+  `{"type": "polyline", "points": [[lat, lon], …], "length_m": 400}`.
+- `home` + `trim_m` — maps hide every fix closer than `trim_m` to home **and** to the first/last fix
+  of each walk.
+
+## Cleaning pipeline (`walks_analysis.clean`)
+
+1. **Sanity:** drop fixes with `valid = false`, impossible / (0, 0) coordinates, repeated timestamps,
+   and reported accuracy worse than 50 m (only when reported; the MT710 sends 0 = unknown).
+2. **Speed filter:** drop a fix if reaching it from the last *accepted* fix needs more than
+   `v_max_kmh`. One wild jump costs one fix. After more than 3 rejections in a row the filter
+   re-anchors (the move is real, e.g. GPS re-acquired elsewhere), so a bad anchor cannot delete the
+   rest of the walk. A bad first fix is checked against the next two.
+3. **Median filter (optional):** centred running median of lat/lon (window 5). Removes zig-zag
+   noise; does not drop fixes; cuts corners on tight bends.
+
+### Why 15 km/h by default
+
+A dog on a walk moves at the human's pace: walking 4–6 km/h, brisk walking or jogging with the dog
+up to ~10–12 km/h. GPS noise adds apparent speed: with σ ≈ 5 m per fix and a 10 s interval, the
+error of a 10 s step is typically ~9 m (~3 km/h) and ~17 m (~6 km/h) at the 95th percentile. So
+15 km/h ≈ jogging + typical noise keeps plausible movement and drops jumps of more than ~42 m in 10 s. The
+experiment runs a sweep (6 / 8 / 10 / 12 / 15 / 20 / 25 / 30 / ∞ km/h) to show how sensitive the
+result is. An off-leash sprint (30+ km/h) would be cut — acceptable for walks with a sitter, where
+the dog is on a leash.
+
+## Metrics (`walks_analysis.metrics`)
+
+- `cleaning_metrics` — fixes raw / kept / removed by reason, raw vs cleaned distance, max / median
+  jump and implied speed before and after.
+- `loop_metrics` — for a walk on a reference loop: distance of every fix to the loop polyline
+  (mean / median / 95th percentile / max) and distance error against `loop length × laps`; laps are
+  taken from the config or estimated from the track (net arc length along the loop).
+
+Known bias: with a 10 s interval (~14 m between fixes) straight chords cut the 36.8 m bends, about
+−1.4 m per 400 m lap even with perfect positions (`test_sparse_sampling_cuts_bends`).
+
+## API for other analyses
+
+```python
+from walks_analysis import load_clean_walk, CleanParams
+res = load_clean_walk("2026-11-10-evening", CleanParams(v_max_kmh=15))
+res.cleaned   # Track: t (unix s), lat, lon, speed_kmh, ...
+res.reasons   # why each raw fix was removed ("" = kept)
+```
+
+## Experiment
+
+```bash
+.venv/bin/python -m walks_analysis.experiment --out out/track-speed-filter
+```
+
+Writes CSV / JSON / PNG to `out/` (git-ignored): `real_sweep.csv`, `real_variants.csv`,
+`real_loops.csv` (reference walks only), `synthetic_loops.csv`, `synthetic_summary.csv`,
+`run-info.json`, maps and charts. CSVs hold no coordinates. `--synthetic-only` skips the DB.
