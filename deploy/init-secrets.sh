@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Creates /opt/petcare/app-secrets with random passwords (run once ON THE SERVER as root).
+# Creates /opt/petcare/app-secrets with random passwords. The user runs it once, from the Mac:
+#   ssh -i ~/.ssh/hetzner_thesis root@<server> 'bash -s' < deploy/init-secrets.sh
 # Prints no secret values. Never commit or copy the generated file anywhere.
 set -euo pipefail
 
@@ -10,6 +11,7 @@ if [ -e "$FILE" ]; then
 fi
 
 umask 077
+mkdir -p "$(dirname "$FILE")"
 db_password=$(openssl rand -hex 24)
 {
     echo "POSTGRES_PASSWORD=$db_password"

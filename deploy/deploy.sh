@@ -17,7 +17,11 @@ if [ "${SKIP_BUILD:-0}" != "1" ]; then
 fi
 
 "${SSH[@]}" 'bash -s' < "$HERE/setup-server.sh"
-"${SSH[@]}" 'bash -s' < "$HERE/init-secrets.sh"
+# Secrets are created once by the user with init-secrets.sh (see the header of that script).
+if ! "${SSH[@]}" "test -s $APP_DIR/app-secrets"; then
+    echo "no $APP_DIR/app-secrets on the server yet: run deploy/init-secrets.sh there first" >&2
+    exit 1
+fi
 
 echo "shipping image..."
 docker save petcare-api:latest | gzip -1 | "${SSH[@]}" 'gunzip | docker load'
