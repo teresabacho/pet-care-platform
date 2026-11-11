@@ -1,0 +1,297 @@
+"""
+Greedy vs OR-Tools: summary tables (CSV + markdown) and charts (PNG) from the per-run CSVs.
+
+    tools/routing/ortools/.venv/bin/python -m vrptw_ortools.compare \\
+        --results data/routing/results --out data/routing/comparison
+
+Expects `<results>/<scenario>/<solver-run>/{greedy,ortools}-runs.csv`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import statistics
+from collections import defaultdict
+from pathlib import Path
+from typing import Any
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+
+from .cli import _resolve  # noqa: E402
+
+SCENARIOS = ["realistic", "overloaded"]
+SCENARIO_TITLES = {
+    "realistic": "Реалістичний (прогулянки 20–30 хв)",
+    "overloaded": "Перевантажений (30–60 хв, стрес-тест)",
+}
+SOLVERS = ["greedy-nearest", "greedy-earliest", "ortools-1s", "ortools-10s"]
+# Fixed categorical order (validated reference palette, light mode), never cycled.
+COLORS = {
+    "greedy-nearest": "#2a78d6",
+    "greedy-earliest": "#eb6834",
+    "ortools-1s": "#1baf7a",
+    "ortools-10s": "#eda100",
+}
+BASELINE = "greedy-earliest"
+CHALLENGER = "ortools-10s"
+TEXT = "#0b0b0b"
+MUTED = "#52514e"
+GRID = "#e4e3df"
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--results", default="data/routing/results")
+    parser.add_argument("--out", default="data/routing/comparison")
+    args = parser.parse_args(argv)
+    results = _resolve(args.results)
+    out = _resolve(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+
+    runs = load_runs(results)
+    _write_csv(out / "all-runs.csv", runs)
+    summary = summarize(runs)
+    _write_csv(out / "summary.csv", summary)
+    paired = paired_comparison(runs)
+    _write_csv(out / "paired-ortools10-vs-greedy-earliest.csv", paired)
+    (out / "summary.md").write_text(
+        "## Середні за днями\n\n"
+        + markdown(summary)
+        + f"\n\n## Попарно: {CHALLENGER} проти {BASELINE} (ті самі дні)\n\n"
+        + markdown(paired)
+        + "\n"
+    )
+    plot_metric(runs, out / "violated-share.png", "violated_windows", "Частка клієнтів із порушеним вікном, %", share=True)
+    plot_metric(runs, out / "lateness.png", "lateness_min", "Сумарне запізнення за день, хв (середнє)")
+    plot_metric(runs, out / "distance.png", "distance_km", "Довжина маршруту, км (середнє)")
+    plot_compute(runs, out / "compute-time.png")
+    print(markdown(summary))
+    print()
+    print(markdown(paired))
+    print(f"\n→ {out}")
+    return 0
+
+
+def load_runs(results: Path) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for scenario in SCENARIOS:
+        for file in sorted((results / scenario).glob("*/*-runs.csv")):
+            with file.open() as fh:
+                for row in csv.DictReader(fh):
+                    row["scenario"] = scenario
+                    rows.append(row)
+    numeric = {
+        "size", "seed", "distance_km", "travel_min", "wait_min", "violated_windows", "lateness_min",
+        "max_lateness_min", "overtime_min", "compute_ms", "objective", "objective_check",
+        "exact_objective", "solutions", "best_found_ms",
+    }
+    for row in rows:
+        for key in numeric:
+            if row.get(key) not in (None, ""):
+                row[key] = float(row[key])
+    return [_ordered(r) for r in rows]
+
+
+def _ordered(row: dict[str, Any]) -> dict[str, Any]:
+    first = ["scenario", "instance", "size", "seed", "solver"]
+    return {k: row.get(k, "") for k in first} | {k: v for k, v in row.items() if k not in first}
+
+
+def _groups(runs: list[dict[str, Any]]) -> dict[tuple[str, int, str], list[dict[str, Any]]]:
+    groups: dict[tuple[str, int, str], list[dict[str, Any]]] = defaultdict(list)
+    for r in runs:
+        groups[(r["scenario"], int(r["size"]), r["solver"])].append(r)
+    return groups
+
+
+def summarize(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    groups = _groups(runs)
+    rows = []
+    for scenario in SCENARIOS:
+        for size in sorted({k[1] for k in groups if k[0] == scenario}):
+            for solver in SOLVERS:
+                g = groups.get((scenario, size, solver))
+                if not g:
+                    continue
+                is_ortools = solver.startswith("ortools")
+                exact = [r for r in g if r.get("exact_objective") not in ("", None)]
+                rows.append(
+                    {
+                        "scenario": scenario,
+                        "size": size,
+                        "solver": solver,
+                        "days": len(g),
+                        "distance_km_mean": _r(_mean(g, "distance_km"), 2),
+                        "travel_min_mean": _r(_mean(g, "travel_min"), 1),
+                        "wait_min_mean": _r(_mean(g, "wait_min"), 1),
+                        "violated_windows_mean": _r(_mean(g, "violated_windows"), 2),
+                        "violated_share_pct": _r(100 * sum(r["violated_windows"] for r in g) / sum(r["size"] for r in g), 1),
+                        "days_without_violations": sum(1 for r in g if r["violated_windows"] == 0),
+                        "lateness_min_mean": _r(_mean(g, "lateness_min"), 1),
+                        "overtime_min_mean": _r(_mean(g, "overtime_min"), 1),
+                        "compute_ms_median": _r(statistics.median(r["compute_ms"] for r in g), 4),
+                        "best_found_ms_median": _r(statistics.median(r["best_found_ms"] for r in g), 1) if is_ortools else "",
+                        "best_found_ms_max": _r(max(r["best_found_ms"] for r in g), 1) if is_ortools else "",
+                        "exact_optimum_hit": f"{sum(1 for r in exact if r['objective'] == r['exact_objective'])}/{len(exact)}" if exact else "",
+                    }
+                )
+    return rows
+
+
+def paired_comparison(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    by_key = {(r["scenario"], r["instance"], r["solver"]): r for r in runs}
+    rows = []
+    for scenario in SCENARIOS:
+        instances = sorted(
+            {(int(r["size"]), r["instance"]) for r in runs if r["scenario"] == scenario}
+        )
+        for size in sorted({s for s, _ in instances}):
+            pairs = [
+                (by_key[(scenario, i, BASELINE)], by_key[(scenario, i, CHALLENGER)])
+                for s, i in instances
+                if s == size and (scenario, i, BASELINE) in by_key and (scenario, i, CHALLENGER) in by_key
+            ]
+            if not pairs:
+                continue
+            base_late = sum(b["lateness_min"] for b, _ in pairs)
+            ch_late = sum(c["lateness_min"] for _, c in pairs)
+            rows.append(
+                {
+                    "scenario": scenario,
+                    "size": size,
+                    "days": len(pairs),
+                    "ortools_less_late": sum(1 for b, c in pairs if c["lateness_min"] < b["lateness_min"]),
+                    "same_lateness": sum(1 for b, c in pairs if c["lateness_min"] == b["lateness_min"]),
+                    "ortools_more_late": sum(1 for b, c in pairs if c["lateness_min"] > b["lateness_min"]),
+                    "lateness_change_pct": _r(100 * (ch_late - base_late) / base_late, 1) if base_late else "",
+                    "violated_greedy": int(sum(b["violated_windows"] for b, _ in pairs)),
+                    "violated_ortools": int(sum(c["violated_windows"] for _, c in pairs)),
+                    "distance_change_pct_mean": _r(
+                        statistics.mean(100 * (c["distance_km"] - b["distance_km"]) / b["distance_km"] for b, c in pairs), 1
+                    ),
+                    "travel_change_pct_mean": _r(
+                        statistics.mean(100 * (c["travel_min"] - b["travel_min"]) / b["travel_min"] for b, c in pairs), 1
+                    ),
+                }
+            )
+    return rows
+
+
+def _style(ax: plt.Axes) -> None:
+    for side in ("top", "right", "left"):
+        ax.spines[side].set_visible(False)
+    ax.spines["bottom"].set_color(MUTED)
+    ax.tick_params(colors=MUTED, length=0)
+    ax.yaxis.grid(True, color=GRID, linewidth=0.8)
+    ax.set_axisbelow(True)
+
+
+def plot_metric(runs: list[dict[str, Any]], file: Path, key: str, title: str, share: bool = False) -> None:
+    groups = _groups(runs)
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4.2), sharey=True)
+    for ax, scenario in zip(axes, SCENARIOS):
+        sizes = sorted({k[1] for k in groups if k[0] == scenario})
+        width = 0.8 / len(SOLVERS)
+        for s_i, solver in enumerate(SOLVERS):
+            values = []
+            for size in sizes:
+                g = groups.get((scenario, size, solver), [])
+                if not g:
+                    values.append(0.0)
+                elif share:
+                    values.append(100 * sum(r[key] for r in g) / sum(r["size"] for r in g))
+                else:
+                    values.append(_mean(g, key))
+            xs = [i + (s_i - (len(SOLVERS) - 1) / 2) * width for i in range(len(sizes))]
+            bars = ax.bar(xs, values, width * 0.9, color=COLORS[solver], label=solver, edgecolor="white", linewidth=1)
+            for bar, v in zip(bars, values):
+                ax.annotate(_fmt(v), (bar.get_x() + bar.get_width() / 2, bar.get_height()),
+                            xytext=(0, 2), textcoords="offset points", ha="center", va="bottom",
+                            fontsize=7, color=MUTED)
+        ax.set_xticks(range(len(sizes)), [f"{s} клієнтів" for s in sizes], color=TEXT)
+        ax.set_title(SCENARIO_TITLES[scenario], fontsize=10, color=TEXT, loc="left")
+        _style(ax)
+    fig.suptitle(title, fontsize=12, color=TEXT, x=0.01, ha="left")
+    axes[0].legend(frameon=False, fontsize=8, loc="upper left")
+    fig.tight_layout()
+    fig.savefig(file, dpi=160)
+    plt.close(fig)
+
+
+def plot_compute(runs: list[dict[str, Any]], file: Path) -> None:
+    """Greedy compute time vs OR-Tools time to the best solution (log scale), both scenarios pooled."""
+    groups = _groups(runs)
+    sizes = sorted({k[1] for k in groups})
+    series = {
+        "greedy-earliest (час обчислення)": ("greedy-earliest", "compute_ms", COLORS["greedy-earliest"]),
+        "ortools-10s (коли знайдено найкращий)": ("ortools-10s", "best_found_ms", COLORS["ortools-10s"]),
+    }
+    fig, ax = plt.subplots(figsize=(7, 4.2))
+    for label, (solver, key, color) in series.items():
+        med = []
+        for size in sizes:
+            vals = [r[key] for sc in SCENARIOS for r in groups.get((sc, size, solver), [])]
+            med.append(statistics.median(vals))
+            ax.scatter([size] * len(vals), vals, s=14, color=color, alpha=0.35, linewidths=0)
+        ax.plot(sizes, med, marker="o", markersize=7, linewidth=2, color=color, label=label)
+        for x, y in zip(sizes, med):
+            ax.annotate(_fmt_ms(y), (x, y), xytext=(6, 0), textcoords="offset points", fontsize=8, color=MUTED, va="center")
+    ax.axhline(10_000, color=MUTED, linewidth=1, linestyle="--")
+    ax.annotate("ліміт OR-Tools 10 с", (sizes[0], 10_000), xytext=(0, 4), textcoords="offset points", fontsize=8, color=MUTED)
+    ax.set_yscale("log")
+    ax.set_xticks(sizes, [str(s) for s in sizes])
+    ax.set_xlabel("Клієнтів за день", color=TEXT)
+    ax.set_ylabel("мс (логарифмічна шкала)", color=TEXT)
+    ax.set_title("Час обчислення: медіана (лінія) і окремі дні (точки)", fontsize=11, color=TEXT, loc="left")
+    _style(ax)
+    ax.legend(frameon=False, fontsize=8, loc="upper left", bbox_to_anchor=(0, 0.9))
+    fig.tight_layout()
+    fig.savefig(file, dpi=160)
+    plt.close(fig)
+
+
+def markdown(rows: list[dict[str, Any]]) -> str:
+    keys = list(rows[0])
+    lines = ["| " + " | ".join(keys) + " |", "| " + " | ".join("---" for _ in keys) + " |"]
+    lines += ["| " + " | ".join(_cell(r[k]) for k in keys) + " |" for r in rows]
+    return "\n".join(lines)
+
+
+def _cell(v: Any) -> str:
+    if isinstance(v, float) and v.is_integer():
+        return str(int(v))
+    return str(v)
+
+
+def _write_csv(file: Path, rows: list[dict[str, Any]]) -> None:
+    keys: list[str] = []
+    for r in rows:
+        keys += [k for k in r if k not in keys]
+    with file.open("w", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=keys)
+        writer.writeheader()
+        writer.writerows({k: _cell(v) for k, v in r.items()} for r in rows)
+
+
+def _mean(rows: list[dict[str, Any]], key: str) -> float:
+    return statistics.mean(r[key] for r in rows)
+
+
+def _r(x: float, digits: int) -> float:
+    return round(x, digits)
+
+
+def _fmt(v: float) -> str:
+    return f"{v:.0f}" if abs(v) >= 10 else f"{v:.1f}"
+
+
+def _fmt_ms(v: float) -> str:
+    return f"{v * 1000:.1f} мкс" if v < 1 else (f"{v:.0f} мс" if v < 1000 else f"{v / 1000:.1f} с")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
