@@ -68,6 +68,7 @@ export default function BookingsPage() {
   const [reviewFormId, setReviewFormId] = useState<string | null>(null)
   const [reviewedIds, setReviewedIds] = useState<Set<string>>(new Set())
   const [paymentNotice, setPaymentNotice] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<{ bookingId: string; message: string } | null>(null)
 
   useEffect(() => {
     bookingsService.getMyBookings()
@@ -130,11 +131,21 @@ export default function BookingsPage() {
   const updateBooking = (updated: Booking) =>
     setBookings((prev) => prev.map((b) => (b.id === updated.id ? updated : b)))
 
-  const doAction = async (action: () => Promise<Booking>, key: string) => {
+  const doAction = async (action: () => Promise<Booking>, key: string, bookingId: string) => {
     setActionLoading(key)
+    setActionError(null)
     try {
       const updated = await action()
       updateBooking(updated)
+    } catch (err) {
+      // e.g. 409 from the reachability check: «Ситер не встигне дістатися…»
+      const msg =
+        (err as { response?: { data?: { message?: string } } })?.response?.data
+          ?.message ?? 'Не вдалося виконати дію'
+      setActionError({
+        bookingId,
+        message: typeof msg === 'string' ? msg : 'Не вдалося виконати дію',
+      })
     } finally {
       setActionLoading(null)
     }
@@ -154,6 +165,7 @@ export default function BookingsPage() {
           reason.trim(),
         ),
       key,
+      bookingId,
     )
   }
 
@@ -167,7 +179,7 @@ export default function BookingsPage() {
       <button
         key={key}
         disabled={!!actionLoading}
-        onClick={() => doAction(action, key)}
+        onClick={() => doAction(action, key, booking.id)}
         className={`text-xs px-3 py-1.5 rounded-lg border disabled:opacity-40 ${
           danger
             ? 'border-red-300 text-red-600 hover:bg-red-50'
@@ -328,6 +340,12 @@ export default function BookingsPage() {
                         </div>
                       )}
                     </div>
+                    {booking.locationAddress && (
+                      <p className="text-sm text-gray-600">
+                        <span className="text-xs text-gray-400">Адреса: </span>
+                        {booking.locationAddress}
+                      </p>
+                    )}
                     {booking.notes && (
                       <p className="text-sm text-gray-500 bg-gray-50 rounded-lg px-3 py-2">
                         {booking.notes}
@@ -410,6 +428,11 @@ export default function BookingsPage() {
                         )}
                       {renderActions(booking)}
                     </div>
+                    {actionError?.bookingId === booking.id && (
+                      <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+                        {actionError.message}
+                      </p>
+                    )}
                   </div>
                 )}
               </div>

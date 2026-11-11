@@ -14,6 +14,9 @@ interface CreateBookingData {
     scheduledEnd: Date;
     price: number;
     notes: string | null;
+    locationAddress: string | null;
+    locationLatitude: number | null;
+    locationLongitude: number | null;
 }
 
 @Injectable()

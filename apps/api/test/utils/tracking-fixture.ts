@@ -103,6 +103,9 @@ export async function createTrackingFixture(app: INestApplication, prefix: strin
 
 let dayOffset = 0;
 
+/** Every new booking needs a place (synthetic point in Lviv); the reachability check uses it. */
+export const SYNTHETIC_LOCATION = { address: 'площа Ринок, 1, Львів', latitude: 49.8419, longitude: 24.0315 };
+
 /**
  * Creates a booking and walks it through the real flow up to IN_PROGRESS
  * (CONFIRMED → HANDOVER_PENDING → confirm-handover by both), which creates the TrackingSession.
@@ -129,6 +132,7 @@ export async function createInProgressBooking(
             tierId: serviceType === ServiceType.WALKING ? fx.walkingTierId : fx.petSittingTierId,
             scheduledStart: start.toISOString(),
             scheduledEnd: end.toISOString(),
+            ...SYNTHETIC_LOCATION,
         });
     if (res.status !== 201) {
         throw new Error(`POST /bookings failed: ${res.status} ${JSON.stringify(res.body)}`);

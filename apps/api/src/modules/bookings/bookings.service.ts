@@ -4,13 +4,14 @@ import { Repository } from 'typeorm';
 import { BookingsRepository } from './bookings.repository';
 import { CreateBookingDto } from './dto/create-booking.dto';
 import { UpdateBookingStatusDto } from './dto/update-booking-status.dto';
-import { BookingStatus } from '@pet-care/shared';
+import { BookingStatus, ServiceType } from '@pet-care/shared';
 import { Booking } from './entities/booking.entity';
 import { Pet } from '../pets/entities/pet.entity';
 import { TrackingService } from '../tracking/tracking.service';
 import { ChatService } from '../chat/chat.service';
 import { ChatGateway } from '../chat/chat.gateway';
 import { BookingPricingService } from './booking-pricing.service';
+import { BookingReachabilityService } from './reachability/booking-reachability.service';
 
 @Injectable()
 export class BookingsService {
@@ -20,6 +21,7 @@ export class BookingsService {
         private readonly pricingService: BookingPricingService,
         private readonly chatService: ChatService,
         private readonly chatGateway: ChatGateway,
+        private readonly reachability: BookingReachabilityService,
         @InjectRepository(Pet)
         private readonly petRepo: Repository<Pet>,
     ) {}
@@ -44,6 +46,10 @@ export class BookingsService {
             throw new ForbiddenException('Це не ваша тваринка');
         }
 
+        if (dto.scheduledEnd <= dto.scheduledStart) {
+            throw new BadRequestException('Кінець замовлення має бути пізніше за початок');
+        }
+
         const { price } = await this.pricingService.calculate({
             tierId: dto.tierId,
             addonIds: dto.addonIds ?? [],
@@ -51,6 +57,31 @@ export class BookingsService {
             scheduledStart: dto.scheduledStart,
             scheduledEnd: dto.scheduledEnd,
         });
+
+        // BOARDING: the pet stays at the sitter's place → the sitter's service location is used
+        // (resolved by the reachability check, not copied to the booking — privacy).
+        const isBoarding = dto.serviceType === ServiceType.BOARDING;
+        if (isBoarding && !(await this.reachability.getSitterBase(dto.caretakerId))) {
+            throw new BadRequestException(
+                'Ситер ще не вказав адресу, де доглядатиме тварину, тож перетримку зараз замовити не можна',
+            );
+        }
+        const locationAddress = isBoarding ? null : (dto.address?.trim() ?? null);
+        const locationLatitude = isBoarding ? null : (dto.latitude ?? null);
+        const locationLongitude = isBoarding ? null : (dto.longitude ?? null);
+
+        // Рівень «б»: чи встигає ситер доїхати з сусіднього замовлення (час через OSRM).
+        await this.reachability.assertReachable(
+            {
+                caretakerId: dto.caretakerId,
+                serviceType: dto.serviceType,
+                scheduledStart: dto.scheduledStart,
+                scheduledEnd: dto.scheduledEnd,
+                locationLatitude,
+                locationLongitude,
+            },
+            'create',
+        );
 
         const booking = await this.bookingsRepository.create(ownerId, {
             caretakerId: dto.caretakerId,
@@ -62,6 +93,9 @@ export class BookingsService {
             addonIds: dto.addonIds ?? [],
             price,
             notes: dto.notes ?? null,
+            locationAddress,
+            locationLatitude,
+            locationLongitude,
         });
 
         // Auto-create розмову між owner і caretaker (idempotent — якщо вже існує, поверне існуючу).
@@ -127,6 +161,11 @@ export class BookingsService {
             );
             await this.trackingService.cancelSession(booking.id);
             return updated;
+        }
+
+        if (dto.status === BookingStatus.CONFIRMED) {
+            // Re-check at confirmation: since creation the sitter may have accepted other bookings.
+            await this.reachability.assertReachable(booking, 'confirm');
         }
 
         return this.bookingsRepository.updateStatus(id, dto.status);
