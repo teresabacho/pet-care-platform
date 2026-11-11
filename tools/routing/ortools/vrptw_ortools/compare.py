@@ -292,8 +292,12 @@ def plot_tradeoff(runs: list[dict[str, Any]], file: Path, size: int) -> None:
         if pts:
             ax.plot([p[0] for p, _ in pts], [p[1] for p, _ in pts], color=COLORS["ortools-vp30-1s"],
                     linewidth=2, marker="o", markersize=8, label="OR-Tools 1 с, штраф за запізнення клієнта")
+            # The 10 / 30 / 60 points sit close together: spread their labels around the marker.
+            offsets = {"0": (8, 4, "left"), "10": (8, -14, "left"), "30": (0, 10, "center"), "60": (-8, -14, "right")}
             for (x, y), label in pts:
-                ax.annotate(f"{label} хв", (x, y), xytext=(7, 4), textcoords="offset points", fontsize=8, color=MUTED)
+                dx, dy, ha = offsets[label]
+                ax.annotate(f"{label} хв", (x, y), xytext=(dx, dy), textcoords="offset points",
+                            fontsize=8, color=MUTED, ha=ha)
         g = point(scenario, "greedy-earliest")
         if g:
             ax.plot([g[0]], [g[1]], linestyle="none", marker="s", markersize=9, color=COLORS["greedy-earliest"],
@@ -301,14 +305,16 @@ def plot_tradeoff(runs: list[dict[str, Any]], file: Path, size: int) -> None:
             ax.annotate("greedy-earliest", g, xytext=(7, 4), textcoords="offset points", fontsize=8, color=MUTED)
         ax.set_xlabel("Частка клієнтів із порушеним вікном, %", color=TEXT)
         ax.set_title(SCENARIO_TITLES[scenario], fontsize=10, color=TEXT, loc="left")
+        tops = [p[1] for p, _ in pts] + ([g[1]] if g else [])
         ax.set_xlim(left=0)
-        ax.set_ylim(bottom=0)
+        ax.set_ylim(0, max(tops) * 1.15)
         _style(ax)
     axes[0].set_ylabel("Сумарне запізнення за день, хв", color=TEXT)
-    axes[0].legend(frameon=False, fontsize=8, loc="upper left")
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, frameon=False, fontsize=8, loc="lower center", ncol=2)
     fig.suptitle(f"{size} клієнтів: менше запізнених клієнтів чи менше хвилин запізнення (середні за 10 днів)",
                  fontsize=12, color=TEXT, x=0.01, ha="left")
-    fig.tight_layout()
+    fig.tight_layout(rect=(0, 0.06, 1, 1))
     fig.savefig(file, dpi=160)
     plt.close(fig)
 
