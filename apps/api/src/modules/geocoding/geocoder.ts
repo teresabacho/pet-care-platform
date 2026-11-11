@@ -8,11 +8,31 @@ export interface GeocodeResult {
     address: string;
     latitude: number;
     longitude: number;
+    /** Nominatim's full name of the place (for lists where the short form is ambiguous). */
+    displayName: string;
+    /** "вулиця Городоцька, 15" — road and house number, null when the place has no road. */
+    street: string | null;
+    /** City, town or village. */
+    city: string | null;
+    /** Suburb / neighbourhood / city district. */
+    district: string | null;
+    /** Region (oblast / megye / voivodeship). */
+    state: string | null;
+    /** ISO 3166-1 alpha-2, upper case ("UA"). */
+    countryCode: string | null;
+}
+
+export interface GeocodeSearchOptions {
+    limit: number;
+    /** Lower-case ISO codes for Nominatim's `countrycodes`; empty → the configured default. */
+    countryCodes?: string[];
+    /** Only settlements (Nominatim `featuretype=city`) — for the city picker in search. */
+    citiesOnly?: boolean;
 }
 
 export interface Geocoder {
     /** Address text → candidate points (best first). */
-    search(query: string, limit: number): Promise<GeocodeResult[]>;
+    search(query: string, options: GeocodeSearchOptions): Promise<GeocodeResult[]>;
     /** Point → nearest address, or null when nothing is there. */
     reverse(latitude: number, longitude: number): Promise<GeocodeResult | null>;
 }
@@ -28,9 +48,14 @@ interface NominatimAddress {
     footway?: string;
     house_number?: string;
     suburb?: string;
+    neighbourhood?: string;
+    city_district?: string;
     city?: string;
     town?: string;
     village?: string;
+    municipality?: string;
+    state?: string;
+    country_code?: string;
 }
 
 interface NominatimPlace {
@@ -73,15 +98,17 @@ export class NominatimGeocoder implements Geocoder {
         this.fetchFn = fetchFn ?? ((url, init) => fetch(url, init));
     }
 
-    async search(query: string, limit: number): Promise<GeocodeResult[]> {
+    async search(query: string, options: GeocodeSearchOptions): Promise<GeocodeResult[]> {
         const params = new URLSearchParams({
             q: query,
             format: 'jsonv2',
             addressdetails: '1',
-            limit: String(limit),
+            limit: String(options.limit),
             'accept-language': 'uk',
         });
-        if (this.countryCodes) params.set('countrycodes', this.countryCodes);
+        const countryCodes = options.countryCodes?.length ? options.countryCodes.join(',') : this.countryCodes;
+        if (countryCodes) params.set('countrycodes', countryCodes);
+        if (options.citiesOnly) params.set('featuretype', 'city');
         const places = await this.get<NominatimPlace[]>(`/search?${params}`);
         return places.map(toResult);
     }
@@ -132,10 +159,18 @@ export class NominatimGeocoder implements Geocoder {
 }
 
 function toResult(place: NominatimPlace): GeocodeResult {
+    const a = place.address ?? {};
+    const road = a.road ?? a.pedestrian ?? a.footway;
     return {
         address: shortAddress(place),
         latitude: Number(place.lat),
         longitude: Number(place.lon),
+        displayName: place.display_name,
+        street: road ? [road, a.house_number].filter(Boolean).join(', ') : null,
+        city: a.city ?? a.town ?? a.village ?? a.municipality ?? null,
+        district: a.suburb ?? a.neighbourhood ?? a.city_district ?? null,
+        state: a.state ?? null,
+        countryCode: a.country_code ? a.country_code.toUpperCase() : null,
     };
 }
 

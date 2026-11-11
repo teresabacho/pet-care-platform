@@ -2,14 +2,10 @@ import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Loader2, Search, SlidersHorizontal } from 'lucide-react'
 import type { DateRange } from 'react-day-picker'
-import {
-  ServiceType,
-  Country,
-  SUPPORTED_COUNTRIES,
-  COUNTRY_NOMINATIM_CODES,
-} from '@pet-care/shared'
+import { ServiceType, Country, SUPPORTED_COUNTRIES } from '@pet-care/shared'
 import { format, parseISO } from 'date-fns'
 import { serviceOfferingsService } from '../services/service-offerings.service'
+import { geocodingService } from '../services/geocoding.service'
 import type { SearchResult } from '../types'
 import CaretakerCard, { type CaretakerCardData } from '../components/CaretakerCard'
 import SearchMap from '../components/search/SearchMap'
@@ -27,24 +23,12 @@ const SERVICE_VALUE_TO_TYPE: Record<string, ServiceType> = {
   vet: ServiceType.VET_VISIT,
 }
 
-const NOMINATIM_URL = 'https://nominatim.openstreetmap.org/search'
-const NOMINATIM_COUNTRY_CODES = SUPPORTED_COUNTRIES
-  .map((c) => COUNTRY_NOMINATIM_CODES[c])
-  .join(',')
-
 async function geocodeCity(label: string): Promise<{ lat: number; lng: number } | null> {
-  if (!label.trim()) return null
+  if (label.trim().length < 2) return null
   try {
-    const params = new URLSearchParams({
-      q: label,
-      format: 'json',
-      limit: '1',
-      countrycodes: NOMINATIM_COUNTRY_CODES,
-    })
-    const res = await fetch(`${NOMINATIM_URL}?${params}`, { headers: { 'Accept-Language': 'uk' } })
-    const data = (await res.json()) as Array<{ lat: string; lon: string }>
+    const data = await geocodingService.search(label.trim(), { countries: SUPPORTED_COUNTRIES })
     if (data.length === 0) return null
-    return { lat: parseFloat(data[0].lat), lng: parseFloat(data[0].lon) }
+    return { lat: data[0].latitude, lng: data[0].longitude }
   } catch {
     return null
   }

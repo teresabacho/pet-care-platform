@@ -1,13 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
+import { addBaseTileLayer } from '@/lib/map-tiles'
 import { ChevronDown } from 'lucide-react'
-import {
-  COUNTRY_LABELS,
-  COUNTRY_NOMINATIM_CODES,
-  Country,
-  SUPPORTED_COUNTRIES,
-} from '@pet-care/shared'
+import { COUNTRY_LABELS, Country, SUPPORTED_COUNTRIES } from '@pet-care/shared'
+import { geocodingService } from '@/services/geocoding.service'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -38,25 +35,6 @@ const DEFAULT_LAT = 50.4501
 const DEFAULT_LNG = 30.5234
 const DEFAULT_ZOOM = 12
 
-interface NominatimSearchResult {
-  lat: string
-  lon: string
-  display_name: string
-}
-
-interface NominatimReverseResult {
-  display_name: string
-  address?: {
-    road?: string
-    pedestrian?: string
-    house_number?: string
-    suburb?: string
-    city?: string
-    town?: string
-    village?: string
-    country_code?: string
-  }
-}
 
 export interface LocationFormValue {
   serviceLatitude: number | null
@@ -108,15 +86,7 @@ export function LocationForm({
     const initLat = value.serviceLatitude ?? DEFAULT_LAT
     const initLng = value.serviceLongitude ?? DEFAULT_LNG
     const map = L.map(mapRef.current).setView([initLat, initLng], DEFAULT_ZOOM)
-    L.tileLayer(
-      'https://{s}.basemaps.cartocdn.com/rastertiles/voyager_labels_under/{z}/{x}/{y}{r}.png',
-      {
-        attribution:
-          '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
-        subdomains: 'abcd',
-        maxZoom: 20,
-      },
-    ).addTo(map)
+    addBaseTileLayer(map)
 
     map.on('click', (e: L.LeafletMouseEvent) => {
       patch({ serviceLatitude: e.latlng.lat, serviceLongitude: e.latlng.lng })
@@ -169,21 +139,12 @@ export function LocationForm({
 
   async function reverseGeocode(la: number, ln: number) {
     try {
-      const res = await fetch(
-        `https://nominatim.openstreetmap.org/reverse?lat=${la}&lon=${ln}&format=json&accept-language=uk`,
-      )
-      const data = (await res.json()) as NominatimReverseResult
-      const a = data.address
+      const place = await geocodingService.reverse(la, ln)
       const updates: Partial<LocationFormValue> = {}
-      if (a) {
-        const inferredStreet = [a.road ?? a.pedestrian, a.house_number]
-          .filter(Boolean)
-          .join(', ')
-        if (inferredStreet) updates.street = inferredStreet
-        const inferredCity = a.city ?? a.town ?? a.village ?? a.suburb
-        if (inferredCity) updates.city = inferredCity
-        if (a.country_code) updates.country = a.country_code.toUpperCase()
-      }
+      if (place.street) updates.street = place.street
+      const inferredCity = place.city ?? place.district
+      if (inferredCity) updates.city = inferredCity
+      if (place.countryCode) updates.country = place.countryCode
       if (Object.keys(updates).length > 0) {
         onChange({ ...value, ...updates, serviceLatitude: la, serviceLongitude: ln })
       }
@@ -197,19 +158,9 @@ export function LocationForm({
     setSearching(true)
     setSearchError(null)
     try {
-      const params = new URLSearchParams({
-        q: query,
-        format: 'json',
-        limit: '1',
-        'accept-language': 'uk',
+      const data = await geocodingService.search(query.trim(), {
+        countries: selectedCountry ? [selectedCountry] : SUPPORTED_COUNTRIES,
       })
-      if (selectedCountry) {
-        params.set('countrycodes', COUNTRY_NOMINATIM_CODES[selectedCountry])
-      }
-      const res = await fetch(
-        `https://nominatim.openstreetmap.org/search?${params}`,
-      )
-      const data = (await res.json()) as NominatimSearchResult[]
       if (data.length === 0) {
         setSearchError(
           'Адресу не знайдено — спробуйте інше формулювання або клікніть на карту',
@@ -217,8 +168,8 @@ export function LocationForm({
         return
       }
       const [first] = data
-      const newLat = Number(first.lat)
-      const newLng = Number(first.lon)
+      const newLat = first.latitude
+      const newLng = first.longitude
       patch({ serviceLatitude: newLat, serviceLongitude: newLng })
       void reverseGeocode(newLat, newLng)
     } catch {

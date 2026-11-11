@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { Loader2, MapPin, Search } from 'lucide-react'
-import {
-  Country,
-  COUNTRY_LABELS,
-  COUNTRY_NOMINATIM_CODES,
-  SUPPORTED_COUNTRIES,
-} from '@pet-care/shared'
+import { Country, COUNTRY_LABELS, SUPPORTED_COUNTRIES } from '@pet-care/shared'
 import { cn } from '@/lib/utils'
+import {
+  ALL_COUNTRIES,
+  geocodingService,
+  supportedCountry,
+  type GeocodeResult,
+} from '@/services/geocoding.service'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -39,39 +40,15 @@ export const EMPTY_ADDRESS: AddressValue = {
   longitude: null,
 }
 
-interface NominatimResult {
-  place_id: number
-  display_name: string
-  lat: string
-  lon: string
-  address?: {
-    house_number?: string
-    road?: string
-    pedestrian?: string
-    suburb?: string
-    neighbourhood?: string
-    city?: string
-    town?: string
-    village?: string
-    state?: string
-    country_code?: string
-    postcode?: string
-  }
-}
-
 interface AddressPickerProps {
   value: AddressValue
   onChange: (next: AddressValue) => void
   className?: string
 }
 
-const NOMINATIM_COUNTRY_CODES = SUPPORTED_COUNTRIES
-  .map((c) => COUNTRY_NOMINATIM_CODES[c])
-  .join(',')
-
 export default function AddressPicker({ value, onChange, className }: AddressPickerProps) {
   const [query, setQuery] = useState('')
-  const [suggestions, setSuggestions] = useState<NominatimResult[]>([])
+  const [suggestions, setSuggestions] = useState<GeocodeResult[]>([])
   const [isLoading, setIsLoading] = useState(false)
   const [showDropdown, setShowDropdown] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -106,18 +83,7 @@ export default function AddressPicker({ value, onChange, className }: AddressPic
     setIsLoading(true)
     const timeout = setTimeout(async () => {
       try {
-        const params = new URLSearchParams({
-          q: trimmed,
-          format: 'json',
-          addressdetails: '1',
-          limit: '6',
-          countrycodes: NOMINATIM_COUNTRY_CODES,
-        })
-        const res = await fetch(`https://nominatim.openstreetmap.org/search?${params}`, {
-          headers: { 'Accept-Language': 'uk' },
-        })
-        const data = (await res.json()) as NominatimResult[]
-        setSuggestions(data)
+        setSuggestions(await geocodingService.search(trimmed, { countries: ALL_COUNTRIES }))
       } catch {
         setSuggestions([])
       } finally {
@@ -127,23 +93,16 @@ export default function AddressPicker({ value, onChange, className }: AddressPic
     return () => clearTimeout(timeout)
   }, [query])
 
-  function applyResult(r: NominatimResult) {
-    const a = r.address ?? {}
-    const houseNumber = a.house_number ? ` ${a.house_number}` : ''
-    const road = a.road ?? a.pedestrian ?? ''
-    const street = road ? `${road}${houseNumber}`.trim() : null
-    const city = a.city ?? a.town ?? a.village ?? a.suburb ?? a.state ?? null
-    const upperCode = a.country_code?.toUpperCase()
-    const country = upperCode && (SUPPORTED_COUNTRIES as string[]).includes(upperCode)
-      ? (upperCode as Country)
-      : null
+  function applyResult(r: GeocodeResult) {
+    const street = r.street
+    const city = r.city ?? r.district ?? r.state
     onChange({
       ...value,
-      country,
+      country: supportedCountry(r.countryCode),
       city,
       street,
-      latitude: parseFloat(r.lat),
-      longitude: parseFloat(r.lon),
+      latitude: r.latitude,
+      longitude: r.longitude,
     })
     setQuery([street, city].filter(Boolean).join(', '))
     setShowDropdown(false)
@@ -180,13 +139,13 @@ export default function AddressPicker({ value, onChange, className }: AddressPic
           <div className="absolute top-full left-0 right-0 mt-1 z-10 bg-popover border border-border rounded-md shadow-lg max-h-72 overflow-y-auto">
             {suggestions.map((r) => (
               <button
-                key={r.place_id}
+                key={`${r.latitude},${r.longitude}`}
                 type="button"
                 onClick={() => applyResult(r)}
                 className="w-full text-left px-3 py-2 text-sm flex items-start gap-2 hover:bg-accent transition border-b border-border last:border-0"
               >
                 <MapPin className="w-3.5 h-3.5 text-muted-foreground shrink-0 mt-0.5" />
-                <span className="text-foreground">{r.display_name}</span>
+                <span className="text-foreground">{r.displayName}</span>
               </button>
             ))}
           </div>

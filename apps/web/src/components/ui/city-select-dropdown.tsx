@@ -1,14 +1,13 @@
 import { useState, useRef, useEffect, useMemo } from 'react'
 import { ChevronDown, MapPin, Loader2, X, Search } from 'lucide-react'
-import {
-  Country,
-  COUNTRY_LABELS,
-  COUNTRY_NOMINATIM_CODES,
-  SUPPORTED_COUNTRIES,
-  TOP_CITIES,
-  type TopCity,
-} from '@pet-care/shared'
+import { Country, COUNTRY_LABELS, TOP_CITIES, type TopCity } from '@pet-care/shared'
 import { cn } from '@/lib/utils'
+import {
+  ALL_COUNTRIES,
+  geocodingService,
+  supportedCountry,
+  type GeocodeResult,
+} from '@/services/geocoding.service'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 
 export interface CityValue {
@@ -22,31 +21,6 @@ export const EMPTY_CITY: CityValue = { label: '', lat: null, lng: null, country:
 
 type GeoState = 'idle' | 'loading' | 'denied' | 'error'
 
-interface NominatimSearchResult {
-  place_id: number
-  lat: string
-  lon: string
-  display_name: string
-  address?: {
-    city?: string
-    town?: string
-    village?: string
-    municipality?: string
-    state?: string
-    country_code?: string
-  }
-}
-
-interface NominatimReverseResult {
-  address?: {
-    city?: string
-    town?: string
-    village?: string
-    country?: string
-    country_code?: string
-  }
-}
-
 type CitySelectDropdownProps = {
   label: string
   placeholder: string
@@ -55,26 +29,15 @@ type CitySelectDropdownProps = {
   className?: string
 }
 
-const NOMINATIM_COUNTRY_CODES = SUPPORTED_COUNTRIES
-  .map((c) => COUNTRY_NOMINATIM_CODES[c])
-  .join(',')
-
 function formatTopCity(c: TopCity): string {
   return `${c.nameUk}, ${COUNTRY_LABELS[c.country]}`
 }
 
-function countryFromCode(code: string | undefined): Country | null {
-  if (!code) return null
-  const upper = code.toUpperCase()
-  return (SUPPORTED_COUNTRIES as string[]).includes(upper) ? (upper as Country) : null
-}
-
-function suggestionLabel(r: NominatimSearchResult): string {
-  const a = r.address ?? {}
-  const city = a.city ?? a.town ?? a.village ?? a.municipality ?? a.state ?? null
-  const country = countryFromCode(a.country_code)
+function suggestionLabel(r: GeocodeResult): string {
+  const city = r.city ?? r.state
+  const country = supportedCountry(r.countryCode)
   if (city && country) return `${city}, ${COUNTRY_LABELS[country]}`
-  return r.display_name
+  return r.displayName
 }
 
 export function CitySelectDropdown({
@@ -86,7 +49,7 @@ export function CitySelectDropdown({
 }: CitySelectDropdownProps) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
-  const [suggestions, setSuggestions] = useState<NominatimSearchResult[]>([])
+  const [suggestions, setSuggestions] = useState<GeocodeResult[]>([])
   const [isSearching, setIsSearching] = useState(false)
   const [geoState, setGeoState] = useState<GeoState>('idle')
   const inputRef = useRef<HTMLInputElement>(null)
@@ -96,7 +59,7 @@ export function CitySelectDropdown({
     [],
   )
 
-  // Debounced Nominatim search starting from 2 characters.
+  // Debounced city search (our geocoding proxy) starting from 2 characters.
   useEffect(() => {
     const trimmed = query.trim()
     if (trimmed.length < 2) {
@@ -107,17 +70,7 @@ export function CitySelectDropdown({
     setIsSearching(true)
     const timeout = setTimeout(async () => {
       try {
-        const params = new URLSearchParams({
-          q: trimmed,
-          format: 'json',
-          addressdetails: '1',
-          limit: '8',
-          countrycodes: NOMINATIM_COUNTRY_CODES,
-          'accept-language': 'uk',
-          featuretype: 'city',
-        })
-        const res = await fetch(`https://nominatim.openstreetmap.org/search?${params}`)
-        const data = (await res.json()) as NominatimSearchResult[]
+        const data = await geocodingService.search(trimmed, { type: 'city', countries: ALL_COUNTRIES })
         setSuggestions(data)
       } catch {
         setSuggestions([])
@@ -134,12 +87,12 @@ export function CitySelectDropdown({
     setOpen(false)
   }
 
-  function selectSuggestion(r: NominatimSearchResult) {
+  function selectSuggestion(r: GeocodeResult) {
     onChange({
       label: suggestionLabel(r),
-      lat: parseFloat(r.lat),
-      lng: parseFloat(r.lon),
-      country: countryFromCode(r.address?.country_code),
+      lat: r.latitude,
+      lng: r.longitude,
+      country: supportedCountry(r.countryCode),
     })
     setQuery('')
     setOpen(false)
@@ -160,14 +113,10 @@ export function CitySelectDropdown({
       async (pos) => {
         try {
           const { latitude, longitude } = pos.coords
-          const res = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?lat=${latitude}&lon=${longitude}&format=json&accept-language=uk`,
-          )
-          const data = (await res.json()) as NominatimReverseResult
-          const a = data.address ?? {}
-          const cityName = a.city ?? a.town ?? a.village ?? ''
-          const country = countryFromCode(a.country_code)
-          const countryName = country ? COUNTRY_LABELS[country] : (a.country ?? '')
+          const place = await geocodingService.reverse(latitude, longitude)
+          const cityName = place.city ?? ''
+          const country = supportedCountry(place.countryCode)
+          const countryName = country ? COUNTRY_LABELS[country] : ''
           const labelStr = cityName && countryName ? `${cityName}, ${countryName}` : cityName || countryName
           if (labelStr) {
             onChange({ label: labelStr, lat: latitude, lng: longitude, country })
@@ -274,14 +223,14 @@ export function CitySelectDropdown({
 
             {showSuggestions && suggestions.map((r) => (
               <button
-                key={r.place_id}
+                key={`${r.latitude},${r.longitude}`}
                 onClick={() => selectSuggestion(r)}
                 className="w-full text-left px-3 py-2 text-sm flex items-start gap-2 hover:bg-zinc-50 transition-colors"
               >
                 <MapPin className="w-3.5 h-3.5 text-zinc-400 flex-shrink-0 mt-0.5" />
                 <span className="flex flex-col">
                   <span className="text-zinc-900">{suggestionLabel(r)}</span>
-                  <span className="text-[11px] text-zinc-400 truncate max-w-[18rem]">{r.display_name}</span>
+                  <span className="text-[11px] text-zinc-400 truncate max-w-[18rem]">{r.displayName}</span>
                 </span>
               </button>
             ))}

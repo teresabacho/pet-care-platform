@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
+import { addBaseTileLayer } from '@/lib/map-tiles'
 import { Loader2, MapPin } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { geocodingService, type GeocodeResult } from '@/services/geocoding.service'
@@ -64,15 +65,7 @@ export function BookingLocationPicker({ value, onChange }: BookingLocationPicker
       value ? [value.latitude, value.longitude] : DEFAULT_CENTER,
       DEFAULT_ZOOM,
     )
-    L.tileLayer(
-      'https://{s}.basemaps.cartocdn.com/rastertiles/voyager_labels_under/{z}/{x}/{y}{r}.png',
-      {
-        attribution:
-          '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
-        subdomains: 'abcd',
-        maxZoom: 20,
-      },
-    ).addTo(map)
+    addBaseTileLayer(map)
 
     map.on('click', async (e: L.LeafletMouseEvent) => {
       const { lat, lng } = e.latlng
