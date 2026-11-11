@@ -7,6 +7,7 @@
     "matrix": "ts-node src/matrix.ts",
     "generate": "ts-node src/generate-days.ts",
     "greedy": "ts-node src/run-greedy.ts",
+    "check": "ts-node src/check-solutions.ts",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
