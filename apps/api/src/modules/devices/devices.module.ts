@@ -12,8 +12,6 @@ import { ToiletEventsService } from './toilet-events.service';
 import { ToiletEventsController } from './toilet-events.controller';
 import { DeviceImportService } from './import/device-import.service';
 import { DeviceImportScheduler } from './import/device-import.scheduler';
-import { ReceiverService } from './receiver/receiver.service';
-import { ReceiverServer } from './receiver/receiver.server';
 import { TrackingAccessModule } from '../tracking/access/tracking-access.module';
 
 @Module({
@@ -25,9 +23,7 @@ import { TrackingAccessModule } from '../tracking/access/tracking-access.module'
         ToiletEventsService,
         DeviceImportService,
         DeviceImportScheduler,
-        ReceiverService,
-        ReceiverServer,
     ],
-    exports: [DevicesService, DeviceImportService, DevicePositionsRepository, ToiletEventsService, ReceiverService],
+    exports: [DevicesService, DeviceImportService, DevicePositionsRepository, ToiletEventsService],
 })
 export class DevicesModule {}
