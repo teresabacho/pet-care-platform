@@ -19,6 +19,6 @@ def test_synthetic_experiment_smoke(tmp_path):
     assert rows and "lat" not in rows[0] and "lon" not in rows[0]
     by = {(r["noise_m"], r["variant"]): r for r in summary}
     # Without noise the speed filter removes exactly the 4 jumps and the loop error is ~0.
-    assert by[(0.0, "швидкість 15")]["removed_mean"] == 4
-    assert abs(by[(0.0, "швидкість 15")]["distance_error_share_mean"]) < 0.01
+    assert by[(0.0, "швидкість 20")]["removed_mean"] == 4
+    assert abs(by[(0.0, "швидкість 20")]["distance_error_share_mean"]) < 0.01
     assert by[(0.0, "сирий")]["distance_error_share_mean"] > 1.0

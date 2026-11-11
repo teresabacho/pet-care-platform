@@ -30,7 +30,7 @@ SPEED = "speed"
 
 @dataclass
 class CleanParams:
-    v_max_kmh: float = 15.0
+    v_max_kmh: float = 20.0
     max_consecutive_drops: int = 3
     max_accuracy_m: float = 50.0
     median_window: int = 0  # 0 or 1 = off; odd number >= 3 = on

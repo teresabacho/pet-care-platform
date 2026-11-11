@@ -42,15 +42,16 @@ Copy `config.example.json` to `local/config.json` (`local/` is git-ignored) and 
 3. **Median filter (optional):** centred running median of lat/lon (window 5). Removes zig-zag
    noise; does not drop fixes; cuts corners on tight bends.
 
-### Why 15 km/h by default
+### Why 20 km/h by default
 
-A dog on a walk moves at the human's pace: walking 4–6 km/h, brisk walking or jogging with the dog
-up to ~10–12 km/h. GPS noise adds apparent speed: with σ ≈ 5 m per fix and a 10 s interval, the
-error of a 10 s step is typically ~9 m (~3 km/h) and ~17 m (~6 km/h) at the 95th percentile. So
-15 km/h ≈ jogging + typical noise keeps plausible movement and drops jumps of more than ~42 m in 10 s. The
-experiment runs a sweep (6 / 8 / 10 / 12 / 15 / 20 / 25 / 30 / ∞ km/h) to show how sensitive the
-result is. An off-leash sprint (30+ km/h) would be cut — acceptable for walks with a sitter, where
-the dog is on a leash.
+A dog on a walk moves at the human's pace: walking 4–6 km/h, jogging with the dog ~8–12 km/h, and
+owners who run with their dogs (canicross) can reach ~15–20 km/h. GPS noise adds apparent speed: with
+σ ≈ 5 m per fix and a 10 s interval, the error of a 10 s step is typically ~9 m (~3 km/h) and ~17 m
+(~6 km/h) at the 95th percentile. The platform is meant for other users too, so the default must not
+throw away real running: 20 km/h drops only jumps of more than ~56 m in 10 s. (The first run used
+15 km/h; the decision to raise it was taken on 2026-11-11 for that reason.) The experiment runs a sweep
+(6 / 8 / 10 / 12 / 15 / 20 / 25 / 30 / ∞ km/h) to show how sensitive the result is. A product filter for
+fast runners could go higher (25–30 km/h) or adapt to the reported speed — noted as future work.
 
 ## Metrics (`walks_analysis.metrics`)
 
@@ -67,7 +68,7 @@ Known bias: with a 10 s interval (~14 m between fixes) straight chords cut the 3
 
 ```python
 from walks_analysis import load_clean_walk, CleanParams
-res = load_clean_walk("2026-11-10-evening", CleanParams(v_max_kmh=15))
+res = load_clean_walk("2026-11-10-evening", CleanParams(v_max_kmh=20))
 res.cleaned   # Track: t (unix s), lat, lon, speed_kmh, ...
 res.reasons   # why each raw fix was removed ("" = kept)
 ```

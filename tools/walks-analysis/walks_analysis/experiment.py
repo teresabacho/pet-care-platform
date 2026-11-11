@@ -25,7 +25,7 @@ from .plots import plot_map, plot_step_speeds, plot_sweep, plot_synthetic
 from .synthetic import loop_walk
 
 THRESHOLDS = [6.0, 8.0, 10.0, 12.0, 15.0, 20.0, 25.0, 30.0, float("inf")]
-DEFAULT_V = 15.0
+DEFAULT_V = 20.0
 MEDIAN_WINDOW = 5
 NOISE_LEVELS = [0.0, 3.0, 5.0, 8.0]
 SEEDS = list(range(1, 11))
