@@ -1,6 +1,6 @@
-import { DeviceProtocol } from '@pet-care/shared';
+import { DeviceCommandType, DeviceProtocol } from '@pet-care/shared';
 import { RawPosition } from '../import/raw-position';
-import { DecodedMessage, emptyPosition, num, TcpAdapter } from './adapter';
+import { CommandPresets, DecodedMessage, emptyPosition, num, TcpAdapter } from './adapter';
 
 // Mictrack MT710 ("tlt2h" in Traccar), plain-text TCP. Behaviour follows Traccar's open-source
 // Tlt2hProtocolDecoder (Apache 2.0). One frame, terminated by "##":
@@ -14,6 +14,11 @@ import { DecodedMessage, emptyPosition, num, TcpAdapter } from './adapter';
 // - $WIFI rows carry access points but no coordinates → skipped (we do not geolocate Wi-Fi).
 // - Command replies "#<IMEI>#REPLY#<cmd>,OK##" and heartbeats have no records → no positions.
 // - Traccar sends no acknowledgement for this protocol, neither do we.
+//
+// Commands (downlink): Traccar has no tlt2h encoder; a "Custom Command" goes through
+// BaseProtocol.sendDataCommand, which — because the pipeline has a StringEncoder — writes the
+// text as is, only turning the two-character escapes backslash-r / backslash-n into CR / LF, with NO terminator added.
+// We do exactly the same (encodeCommand). The tracker answers "#<IMEI>#REPLY#<command>,OK##".
 
 const FRAME_END = '##';
 
@@ -35,6 +40,17 @@ export class Tlt2hAdapter implements TcpAdapter {
     readonly transport = 'tcp' as const;
     readonly defaultPort = 5030;
 
+    // Saved commands from the Mictrack MT710 command list (downlink form).
+    readonly commandPresets: CommandPresets = {
+        [DeviceCommandType.START_WALK]: 'MODE,1,10',
+        [DeviceCommandType.STOP_WALK]: 'MODE,0,60,1',
+        [DeviceCommandType.WALK_60_MIN]: 'LOCK,10,60',
+    };
+
+    encodeCommand(text: string): string {
+        return text.replace(/\\r/g, '\r').replace(/\\n/g, '\n');
+    }
+
     splitFrames(buffer: string): { frames: string[]; rest: string } {
         const parts = buffer.split(FRAME_END);
         const rest = parts.pop() ?? '';
@@ -54,6 +70,9 @@ export class Tlt2hAdapter implements TcpAdapter {
 
         const externalId = match[1];
         const headerFields = match[2].split('#');
+        if (headerFields[0].toUpperCase() === 'REPLY') {
+            return { externalId, positions: [], reply: headerFields.slice(1).join('#').trim() };
+        }
         // "<status>#<count>": status is the second-to-last header field.
         const status = headerFields.length >= 2 ? headerFields[headerFields.length - 2].toUpperCase() : '';
         const alarm = STATUS_ALARMS[status] ?? null;

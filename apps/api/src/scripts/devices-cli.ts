@@ -7,6 +7,9 @@
  *   pnpm devices import-api [--days 2 | --from 2026-11-10 --to 2026-11-11] [--device mt710_dog]
  *   pnpm devices import-files <file.csv|file.xlsx|folder>... [--device mt710_dog] [--tz Europe/Warsaw]
  *   pnpm devices import-toilets <notes.txt> --device mt710_dog [--tz Europe/Warsaw] [--window 300]
+ *   pnpm devices pull-vps --ssh root@<vps> [--key ~/.ssh/hetzner_thesis] [--days 2 | --from 2026-11-10]
+ *   pnpm devices command --device mt710_dog --type START_WALK|STOP_WALK|WALK_60_MIN|CUSTOM [--text "RCONF,1"]
+ *   pnpm devices status [--device mt710_dog]
  *
  * Output contains counts and times only, never coordinates or full device identifiers.
  */
@@ -18,8 +21,10 @@ import { TypeOrmModule, getRepositoryToken } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { parseArgs } from 'util';
 import { readdir, stat } from 'fs/promises';
+import { spawn } from 'child_process';
+import { homedir } from 'os';
 import { join, extname, basename, resolve } from 'path';
-import { DeviceProtocol, DeviceType } from '@pet-care/shared';
+import { DeviceCommandType, DeviceProtocol, DeviceType } from '@pet-care/shared';
 import { buildTypeOrmOptions } from '../config/typeorm.config';
 import { DevicesModule } from '../modules/devices/devices.module';
 import { DevicesService } from '../modules/devices/devices.service';
@@ -29,6 +34,9 @@ import { DEFAULT_IMPORT_MATCH_WINDOW_SECONDS } from '../modules/devices/toilet-e
 import { User } from '../modules/auth/entities/user.entity';
 import { Pet } from '../modules/pets/entities/pet.entity';
 import { DEFAULT_EXPORT_TIME_ZONE, wallTimeToUtc } from '../modules/devices/import/zoned-time';
+import { receiverExportCommand } from '../modules/devices/import/vps-export';
+import { DeviceCommandsService } from '../modules/devices/control/device-commands.service';
+import { DeviceStatusService } from '../modules/devices/control/device-status.service';
 
 @Module({
     imports: [
@@ -45,7 +53,10 @@ const USAGE = `Usage:
   pnpm devices add --email <user email> --type TRACKER|PHONE --protocol tlt2h|osmand --external-id <id> --name <name> [--model <model>] [--pet <pet name>]
   pnpm devices import-api [--days N | --from YYYY-MM-DD [--to YYYY-MM-DD]] [--device <name>]
   pnpm devices import-files <file or folder>... [--device <name>] [--tz Europe/Warsaw]
-  pnpm devices import-toilets <notes file> --device <name> [--tz Europe/Warsaw] [--window 300]`;
+  pnpm devices import-toilets <notes file> --device <name> [--tz Europe/Warsaw] [--window 300]
+  pnpm devices pull-vps --ssh <user@vps> [--key <ssh key>] [--days N | --from YYYY-MM-DD]
+  pnpm devices command --device <name> --type START_WALK|STOP_WALK|WALK_60_MIN|CUSTOM [--text <custom command>]
+  pnpm devices status [--device <name>]`;
 
 function mask(id: string): string {
     return id.length <= 4 ? '****' : `…${id.slice(-4)}`;
@@ -123,6 +134,9 @@ async function main(): Promise<void> {
             to: { type: 'string' },
             tz: { type: 'string' },
             window: { type: 'string' },
+            ssh: { type: 'string' },
+            key: { type: 'string' },
+            text: { type: 'string' },
         },
     });
     if (!command || command === 'help' || command === '--help') {
@@ -208,12 +222,71 @@ async function main(): Promise<void> {
                 );
                 break;
             }
+            case 'pull-vps': {
+                // OI-069: our server's RECEIVER points → local DB, over the existing SSH key (no new secrets).
+                if (!values.ssh) throw new Error(USAGE);
+                const since = values.from
+                    ? parseDay(values.from, false)
+                    : new Date(Date.now() - Number(values.days ?? '2') * 24 * 3600 * 1000);
+                const key = (values.key ?? process.env.SSH_KEY ?? '~/.ssh/hetzner_thesis').replace(/^~(?=\/)/, homedir());
+                console.log(`VPS receiver points since ${since.toISOString()}`);
+                const csv = await runSsh(values.ssh, key, receiverExportCommand(since));
+                const r = await importer.importReceiverExport(csv);
+                for (const res of r.results) printPositionResult(res, 'vps');
+                for (const u of r.unknown) {
+                    console.log(`vps: device ${u.device} is not registered locally, ${u.rows} rows skipped (pnpm devices add …)`);
+                }
+                if (!r.results.length && !r.unknown.length) console.log('vps: no receiver points in this period');
+                if (r.unreadable) console.log(`vps: ${r.unreadable} unreadable rows skipped`);
+                break;
+            }
+            case 'command': {
+                // Admin path on the server: queued in the DB; the API process sends it when the device next reports.
+                const type = values.type?.toUpperCase() as DeviceCommandType | undefined;
+                if (!values.device || !type || !Object.values(DeviceCommandType).includes(type)) throw new Error(USAGE);
+                const [device] = await importer.resolveDevices(values.device);
+                const c = await app.get(DeviceCommandsService).enqueue(device, type, values.text, null);
+                console.log(
+                    `${device.name}: ${c.type} "${c.text}" queued (${c.status}); ` +
+                        'the running API sends it when the device next connects',
+                );
+                break;
+            }
+            case 'status': {
+                const statusService = app.get(DeviceStatusService);
+                for (const d of await importer.resolveDevices(values.device)) {
+                    // The CLI has no receiver: "connected" is always false here; "online" uses the last message time.
+                    const s = await statusService.getStatus(d);
+                    const cmd = s.lastCommand;
+                    console.log(
+                        `${d.name}: online=${s.online} last-message=${s.lastMessageAt ?? '-'} last-fix=${s.lastFixAt ?? '-'} ` +
+                            `battery=${s.batteryLevel ?? '-'}% ${s.batteryVoltage ?? '-'}V waiting-for-gps=${s.waitingForGps}` +
+                            (cmd ? ` last-command=${cmd.type}:${cmd.status}${cmd.acknowledgedAt ? ':acknowledged' : ''}` : ''),
+                    );
+                }
+                break;
+            }
             default:
                 throw new Error(`Unknown command "${command}"\n${USAGE}`);
         }
     } finally {
         await app.close();
     }
+}
+
+/** Run one command over SSH (BatchMode: never prompts) and return its stdout. stderr goes to ours. */
+function runSsh(target: string, key: string, remoteCommand: string): Promise<string> {
+    return new Promise((resolve, reject) => {
+        const child = spawn('ssh', ['-i', key, '-o', 'BatchMode=yes', target, remoteCommand], {
+            stdio: ['ignore', 'pipe', 'inherit'],
+        });
+        const chunks: Buffer[] = [];
+        child.stdout.on('data', (c: Buffer) => chunks.push(c));
+        child.on('error', reject);
+        child.on('close', (code) =>
+            code === 0 ? resolve(Buffer.concat(chunks).toString('utf8')) : reject(new Error(`ssh exited with code ${code}`)),
+        );
+    });
 }
 
 main().catch((err: unknown) => {

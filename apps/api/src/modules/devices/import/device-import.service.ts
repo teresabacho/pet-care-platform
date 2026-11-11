@@ -14,6 +14,8 @@ import { apiToPosition } from './traccar-normalize';
 import { FetchLike, TraccarClient } from './traccar-client';
 import { dateFromFileName, parseToiletNotes } from './toilet-notes-parser';
 import { assertTimeZone } from './zoned-time';
+import { parseReceiverExport } from './vps-export';
+import { maskId } from '../receiver/adapter';
 
 export interface PositionImportResult {
     device: string;
@@ -27,6 +29,13 @@ export interface PositionImportResult {
     lastFix: string | null;
     // stretches where the device was online but still without a new GPS fix
     waitingForFix: FixWait[];
+}
+
+export interface VpsImportResult {
+    results: PositionImportResult[];
+    // devices present on the VPS but not registered locally (masked id, row count)
+    unknown: Array<{ device: string; rows: number }>;
+    unreadable: number;
 }
 
 export interface ToiletImportResult extends ToiletImportStats {
@@ -145,6 +154,27 @@ export class DeviceImportService {
             device = candidates[0];
         }
         return this.store(device, PositionSource.TRACCAR_FILE, parsed.positions, parsed.unreadableRows);
+    }
+
+    /**
+     * Rows our own server received (VPS, PositionSource.RECEIVER) → the local database.
+     * Matched by (externalId, protocol); devices not registered locally are reported by masked id.
+     */
+    async importReceiverExport(csv: string): Promise<VpsImportResult> {
+        const { devices, unreadable } = parseReceiverExport(csv);
+        const results: PositionImportResult[] = [];
+        const unknown: Array<{ device: string; rows: number }> = [];
+        for (const remote of devices) {
+            const device = await this.deviceRepo.findOne({
+                where: { externalId: remote.externalId, protocol: remote.protocol as DeviceProtocol },
+            });
+            if (!device) {
+                unknown.push({ device: maskId(remote.externalId), rows: remote.positions.length });
+                continue;
+            }
+            results.push(await this.store(device, PositionSource.RECEIVER, remote.positions, 0));
+        }
+        return { results, unknown, unreadable };
     }
 
     async importToiletNotes(

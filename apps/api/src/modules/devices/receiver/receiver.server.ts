@@ -5,6 +5,15 @@ import { createServer as createTcpServer, Server as TcpServer, Socket } from 'ne
 import { HttpAdapter, maskId, ProtocolAdapter, TcpAdapter } from './adapter';
 import { RECEIVER_ADAPTERS } from './adapters';
 import { ReceiverService } from './receiver.service';
+import { TraccarRelay } from './traccar-relay';
+import { DeviceConnection, DeviceConnections } from '../control/device-connections';
+import { DeviceCommandsService } from '../control/device-commands.service';
+
+/** What a TCP connection has identified itself as (after its first frame from a known device). */
+interface ConnectionContext {
+    deviceId: string | null;
+    connection: DeviceConnection | null;
+}
 
 // Largest unfinished TCP frame / HTTP body we keep; anything bigger is not a GPS message.
 const MAX_BUFFER = 64 * 1024;
@@ -25,6 +34,9 @@ export class ReceiverServer implements OnApplicationBootstrap, OnApplicationShut
     constructor(
         private readonly receiver: ReceiverService,
         private readonly config: ConfigService,
+        private readonly relay: TraccarRelay,
+        private readonly connections: DeviceConnections,
+        private readonly commands: DeviceCommandsService,
     ) {}
 
     async onApplicationBootstrap(): Promise<void> {
@@ -69,12 +81,20 @@ export class ReceiverServer implements OnApplicationBootstrap, OnApplicationShut
         socket.setEncoding('latin1');
         socket.setTimeout(TCP_IDLE_MS, () => socket.destroy());
         socket.on('error', (err) => this.logger.debug(`${adapter.protocol} socket error: ${err.message}`));
-        socket.on('close', () => this.sockets.delete(socket));
+        const relay = this.relay.openTcp(adapter);
+        const ctx: ConnectionContext = { deviceId: null, connection: null };
+        socket.on('close', () => {
+            this.sockets.delete(socket);
+            relay?.close();
+            if (ctx.deviceId && ctx.connection) this.connections.delete(ctx.deviceId, ctx.connection);
+        });
 
         let buffer = '';
         // Frames of one connection are stored in order, one after another.
         let queue: Promise<void> = Promise.resolve();
         socket.on('data', (chunk: string) => {
+            // Copy for Traccar first, byte for byte, independent of our own decoding.
+            relay?.write(chunk);
             buffer += chunk;
             const { frames, rest } = adapter.splitFrames(buffer);
             buffer = rest;
@@ -84,41 +104,67 @@ export class ReceiverServer implements OnApplicationBootstrap, OnApplicationShut
                 return;
             }
             for (const frame of frames) {
-                queue = queue.then(() => this.handleFrame(adapter, socket, frame));
+                queue = queue.then(() => this.handleFrame(adapter, socket, frame, ctx));
             }
         });
     }
 
-    private async handleFrame(adapter: TcpAdapter, socket: Socket, frame: string): Promise<void> {
+    private async handleFrame(adapter: TcpAdapter, socket: Socket, frame: string, ctx: ConnectionContext): Promise<void> {
         const message = adapter.decode(frame, new Date());
         if (!message) {
             this.logger.debug(`${adapter.protocol}: undecodable frame (${frame.length} chars) dropped`);
             return;
         }
+        let deviceId: string | null = null;
         try {
-            await this.receiver.ingest(adapter, message);
+            const result = await this.receiver.ingest(adapter, message);
+            if (result.status === 'stored') deviceId = result.deviceId;
         } catch (err) {
             this.logger.error(`${adapter.protocol} ${maskId(message.externalId)}: store failed: ${errMessage(err)}`);
             return;
         }
         const ack = adapter.ack?.(message);
         if (ack && !socket.destroyed) socket.write(ack, 'latin1');
+        if (deviceId && adapter.encodeCommand && !socket.destroyed) {
+            this.bindConnection(adapter, socket, deviceId, ctx);
+            // Queued commands go out as soon as the device shows up (MT710 in sleep mode connects rarely).
+            await this.commands.flush(deviceId);
+        }
+    }
+
+    /** Remember this socket as the device's open connection, so commands can be written to it. */
+    private bindConnection(adapter: TcpAdapter, socket: Socket, deviceId: string, ctx: ConnectionContext): void {
+        if (ctx.deviceId === deviceId && ctx.connection && this.connections.get(deviceId) === ctx.connection) return;
+        if (ctx.deviceId && ctx.connection) this.connections.delete(ctx.deviceId, ctx.connection);
+        const encode = (text: string): string => adapter.encodeCommand?.(text) ?? text;
+        const connection: DeviceConnection = {
+            openedAt: new Date(),
+            send: (text: string) =>
+                new Promise<void>((resolve, reject) => {
+                    if (socket.destroyed || !socket.writable) return reject(new Error('connection closed'));
+                    socket.write(encode(text), 'latin1', (err) => (err ? reject(err) : resolve()));
+                }),
+        };
+        ctx.deviceId = deviceId;
+        ctx.connection = connection;
+        // A newer connection of the same device replaces the old one (the tracker reconnected).
+        this.connections.set(deviceId, connection);
     }
 
     private async handleHttp(adapter: HttpAdapter, req: IncomingMessage, res: ServerResponse): Promise<void> {
         try {
             const body = await readBody(req);
             const url = new URL(req.url ?? '/', 'http://receiver');
-            const message = adapter.decode(
-                {
-                    method: req.method ?? 'GET',
-                    path: url.pathname,
-                    query: url.searchParams,
-                    body,
-                    contentType: req.headers['content-type'] ?? null,
-                },
-                new Date(),
-            );
+            const request = {
+                method: req.method ?? 'GET',
+                path: url.pathname,
+                query: url.searchParams,
+                body,
+                contentType: req.headers['content-type'] ?? null,
+            };
+            // Copy for Traccar: not awaited, its outcome never changes our answer.
+            void this.relay.forwardHttp(adapter, request);
+            const message = adapter.decode(request, new Date());
             if (!message) return reply(res, 400);
             const result = await this.receiver.ingest(adapter, message);
             // Non-200 makes Traccar Client keep the point in its offline buffer and retry later.
