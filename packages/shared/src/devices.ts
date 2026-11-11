@@ -33,8 +33,13 @@ export interface DeviceDto {
     name: string;
     // IMEI for trackers, Traccar Client identifier for phones. Only the owner sees it.
     externalId: string;
-    userId: string;
+    // NULL = a free catalog device waiting to be claimed.
+    userId: string | null;
     petId: string | null;
+    // Catalog model ([K2]); NULL for devices registered before the catalog.
+    modelId: string | null;
+    // Positions before this moment belong to an earlier owner and are hidden (NULL = all history).
+    ownedSince: string | null;
     isActive: boolean;
     createdAt: string;
 }
@@ -141,4 +146,127 @@ export interface DeviceLastPositionDto {
     longitude: number;
     speedKnots: number | null;
     course: number | null;
+}
+
+// ── Roles, catalog and access ([K2]) ─────────────────────────────────────
+
+// A supported model in the platform catalog (admin-managed).
+export interface DeviceModelDto {
+    id: string;
+    name: string;
+    type: DeviceType;
+    protocol: DeviceProtocol;
+    isActive: boolean;
+    createdAt: string;
+}
+
+export interface CreateDeviceModelRequest {
+    name: string;
+    type: DeviceType;
+    protocol: DeviceProtocol;
+}
+
+// Admin pre-configures a device and adds it to the catalog as free.
+export interface CreateFreeDeviceRequest {
+    modelId: string;
+    externalId: string;
+    name?: string;
+}
+
+// The one-time claim code printed on the box / QR (format XXXX-XXXX). Shown once.
+export interface DeviceClaimCodeDto {
+    deviceId: string;
+    claimCode: string;
+}
+
+// Owner adds a tracker by the number on the sticker plus the claim code.
+export interface ClaimDeviceRequest {
+    externalId: string;
+    claimCode: string;
+    petId: string;
+    name?: string;
+}
+
+export interface TransferDeviceRequest {
+    email: string;
+    // Keep positions recorded before the transfer visible to the new owner (OI-068 research devices).
+    keepHistory?: boolean;
+}
+
+// Why the caller may see a device that is not theirs.
+export enum DeviceAccessRelation {
+    OWNER = 'OWNER',
+    // Caretaker of an active booking for the pet that wears the tracker.
+    CARETAKER = 'CARETAKER',
+    // Pet owner watching the caretaker's phone during an active walk of their booking.
+    BOOKING_OWNER = 'BOOKING_OWNER',
+    // Platform admin / support: technical status; coordinates only with an owner grant.
+    STAFF = 'STAFF',
+}
+
+// A device as a non-owner sees it: the identifier is masked (last 4 chars).
+export interface SharedDeviceDto {
+    id: string;
+    type: DeviceType;
+    protocol: DeviceProtocol;
+    model: string | null;
+    name: string;
+    externalIdMasked: string;
+    petId: string | null;
+    isActive: boolean;
+    relation: DeviceAccessRelation;
+    // Booking that gives access (CARETAKER / BOOKING_OWNER).
+    bookingId: string | null;
+    canSeePositions: boolean;
+    canSendCommands: boolean;
+}
+
+export interface DeviceTrackPointDto {
+    fixTime: string;
+    latitude: number;
+    longitude: number;
+    speedKnots: number | null;
+    course: number | null;
+}
+
+export interface DeviceTrackDto {
+    deviceId: string;
+    from: string;
+    to: string;
+    // Points in the range the caller may see, before downsampling.
+    totalPoints: number;
+    downsampled: boolean;
+    points: DeviceTrackPointDto[];
+}
+
+export interface CreateSupportGrantRequest {
+    // Default 24 (DEVICE_SUPPORT_GRANT_HOURS), 1..72.
+    hours?: number;
+}
+
+export interface DeviceSupportGrantDto {
+    id: string;
+    deviceId: string;
+    createdAt: string;
+    expiresAt: string;
+    revokedAt: string | null;
+    active: boolean;
+}
+
+export enum DeviceAccessLogAction {
+    LAST_POSITION = 'LAST_POSITION',
+    TRACK = 'TRACK',
+}
+
+// One read of coordinates by platform staff under an owner grant. Never contains coordinates.
+export interface DeviceAccessLogEntryDto {
+    id: string;
+    deviceId: string;
+    grantId: string | null;
+    actorName: string;
+    action: DeviceAccessLogAction;
+    rangeFrom: string | null;
+    rangeTo: string | null;
+    points: number;
+    createdAt: string;
 }

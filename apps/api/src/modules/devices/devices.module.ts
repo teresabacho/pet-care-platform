@@ -19,13 +19,47 @@ import { DeviceCommandsService } from './control/device-commands.service';
 import { DeviceStatusService } from './control/device-status.service';
 import { DeviceControlController } from './control/device-control.controller';
 import { TrackingAccessModule } from '../tracking/access/tracking-access.module';
+import { User } from '../auth/entities/user.entity';
+import { Booking } from '../bookings/entities/booking.entity';
+import { WalkSegment } from '../tracking/entities/walk-segment.entity';
+import { DeviceModel } from './entities/device-model.entity';
+import { DeviceSupportGrant } from './entities/device-support-grant.entity';
+import { DeviceAccessLog } from './entities/device-access-log.entity';
+import { DeviceClaimAttempt } from './entities/device-claim-attempt.entity';
+import { DeviceAccessService } from './access/device-access.service';
+import { DeviceTrackService } from './access/device-track.service';
+import { DeviceSupportService } from './access/device-support.service';
+import { DeviceCatalogService } from './catalog/device-catalog.service';
+import { DeviceAdminController, DeviceModelsController } from './catalog/device-admin.controller';
 
 @Module({
     imports: [
-        TypeOrmModule.forFeature([Device, DevicePosition, DeviceCommand, DeviceState, ToiletEvent, Pet, CaretakerProfile]),
+        TypeOrmModule.forFeature([
+            Device,
+            DevicePosition,
+            DeviceCommand,
+            DeviceState,
+            ToiletEvent,
+            DeviceModel,
+            DeviceSupportGrant,
+            DeviceAccessLog,
+            DeviceClaimAttempt,
+            Pet,
+            CaretakerProfile,
+            User,
+            // Read-only: the access policy checks active bookings and running walks.
+            Booking,
+            WalkSegment,
+        ]),
         TrackingAccessModule,
     ],
-    controllers: [DevicesController, DeviceControlController, ToiletEventsController],
+    controllers: [
+        DevicesController,
+        DeviceControlController,
+        ToiletEventsController,
+        DeviceAdminController,
+        DeviceModelsController,
+    ],
     providers: [
         DevicesService,
         DevicePositionsRepository,
@@ -35,6 +69,10 @@ import { TrackingAccessModule } from '../tracking/access/tracking-access.module'
         DeviceConnections,
         DeviceCommandsService,
         DeviceStatusService,
+        DeviceAccessService,
+        DeviceTrackService,
+        DeviceSupportService,
+        DeviceCatalogService,
     ],
     exports: [
         DevicesService,
@@ -44,6 +82,8 @@ import { TrackingAccessModule } from '../tracking/access/tracking-access.module'
         DeviceConnections,
         DeviceCommandsService,
         DeviceStatusService,
+        DeviceAccessService,
+        DeviceCatalogService,
     ],
 })
 export class DevicesModule {}

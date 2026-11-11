@@ -7,7 +7,13 @@ import { ReceiverServer } from '../src/modules/devices/receiver/receiver.server'
 import { Tlt2hAdapter } from '../src/modules/devices/receiver/tlt2h.adapter';
 import { DeviceImportService } from '../src/modules/devices/import/device-import.service';
 import { receiverExportSql } from '../src/modules/devices/import/vps-export';
-import { cleanupTrackingFixture, createE2eApp, createTrackingFixture, TrackingFixture } from './utils/tracking-fixture';
+import {
+    cleanupTrackingFixture,
+    createE2eApp,
+    createTrackingFixture,
+    setPlatformRole,
+    TrackingFixture,
+} from './utils/tracking-fixture';
 
 // Synthetic data only: a made-up numeric IMEI and a spot near Lviv (49.8, 24.0).
 const imei = (): string => `86${String(Date.now()).slice(-7)}${String(Math.floor(Math.random() * 1e6)).padStart(6, '0')}`;
@@ -66,7 +72,6 @@ describe('Device control: commands, status, last position (e2e)', () => {
     let trackerId: string;
     let externalId: string;
     const mt710 = new Mt710Simulator();
-    const savedAdmins = process.env.DEVICE_ADMIN_EMAILS;
 
     beforeAll(async () => {
         app = await createE2eApp();
@@ -75,6 +80,8 @@ describe('Device control: commands, status, last position (e2e)', () => {
         // The receiver never binds its real ports in e2e; run the MT710 adapter on an ephemeral port.
         port = await app.get(ReceiverServer).start(new Tlt2hAdapter(), 0);
         externalId = imei();
+        // Trackers are registered directly only by platform admins (research path); owners claim by code.
+        await setPlatformRole(dataSource, fx.owner.id, 'ADMIN');
         const res = await request(app.getHttpServer())
             .post('/devices')
             .set('Authorization', `Bearer ${fx.owner.token}`)
@@ -87,11 +94,10 @@ describe('Device control: commands, status, last position (e2e)', () => {
             })
             .expect(201);
         trackerId = res.body.id;
+        await setPlatformRole(dataSource, fx.owner.id, null);
     });
 
     afterAll(async () => {
-        if (savedAdmins === undefined) delete process.env.DEVICE_ADMIN_EMAILS;
-        else process.env.DEVICE_ADMIN_EMAILS = savedAdmins;
         await cleanupTrackingFixture(dataSource, fx);
         await app.close();
     });
@@ -126,7 +132,6 @@ describe('Device control: commands, status, last position (e2e)', () => {
         });
 
         it('403 for a custom command from a non-admin', async () => {
-            delete process.env.DEVICE_ADMIN_EMAILS;
             await request(server())
                 .post(`/devices/${trackerId}/commands`)
                 .set(auth(fx.owner.token))
@@ -224,8 +229,8 @@ describe('Device control: commands, status, last position (e2e)', () => {
             await waitFor(() => mt710.received === 'MODE,1,10LOCK,10,60');
         });
 
-        it('an admin (DEVICE_ADMIN_EMAILS) may send a custom command', async () => {
-            process.env.DEVICE_ADMIN_EMAILS = `someone@test.com, ${fx.owner.email.toUpperCase()}`;
+        it('a platform admin may send a custom command', async () => {
+            await setPlatformRole(dataSource, fx.owner.id, 'ADMIN');
             const res = await request(server())
                 .post(`/devices/${trackerId}/commands`)
                 .set(auth(fx.owner.token))
@@ -233,6 +238,7 @@ describe('Device control: commands, status, last position (e2e)', () => {
                 .expect(201);
             expect(res.body).toMatchObject({ type: 'CUSTOM', text: 'RCONF,1', status: 'SENT' });
             await waitFor(() => mt710.received.endsWith('RCONF,1'));
+            await setPlatformRole(dataSource, fx.owner.id, null);
         });
 
         it('status shows "waiting for GPS" after messages without a fix', async () => {

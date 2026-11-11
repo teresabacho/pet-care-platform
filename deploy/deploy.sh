@@ -5,7 +5,8 @@
 # The real server address is never stored in git.
 # Optional (written to host.conf on the server; empty = off):
 #   FORWARD_TRACCAR_HOST=demo.traccar.org  copy every device message to Traccar (transition period, [K1])
-#   DEVICE_ADMIN_EMAILS=a@b.c,d@e.f        accounts allowed to send CUSTOM commands to trackers
+# Platform admins are set with the devices CLI on the server ([K2]):
+#   docker compose exec api node dist/scripts/devices-cli.js promote --email <user> --role ADMIN
 set -euo pipefail
 
 TARGET=${1:?ssh target, e.g. root@<server ip>}
@@ -15,9 +16,8 @@ SSH=(ssh -i "$SSH_KEY" -o BatchMode=yes "$TARGET")
 APP_DIR=/opt/petcare
 HERE=$(cd "$(dirname "$0")" && pwd)
 FORWARD_TRACCAR_HOST=${FORWARD_TRACCAR_HOST:-}
-DEVICE_ADMIN_EMAILS=${DEVICE_ADMIN_EMAILS:-}
-case "$FORWARD_TRACCAR_HOST$DEVICE_ADMIN_EMAILS" in
-    *[!A-Za-z0-9.,@_+-]*) echo "FORWARD_TRACCAR_HOST / DEVICE_ADMIN_EMAILS: unexpected characters" >&2; exit 1 ;;
+case "$FORWARD_TRACCAR_HOST" in
+    *[!A-Za-z0-9.-]*) echo "FORWARD_TRACCAR_HOST: unexpected characters" >&2; exit 1 ;;
 esac
 
 if [ "${SKIP_BUILD:-0}" != "1" ]; then
@@ -37,6 +37,5 @@ docker save petcare-api:latest | gzip -1 | "${SSH[@]}" 'gunzip | docker load'
 scp -i "$SSH_KEY" -q "$HERE/docker-compose.yml" "$HERE/Caddyfile" "$TARGET:$APP_DIR/"
 "${SSH[@]}" "echo 'PUBLIC_HOST=$PUBLIC_HOST' > $APP_DIR/host.conf && echo 'FRONTEND_URL=https://$PUBLIC_HOST' >> $APP_DIR/host.conf \
     && echo 'RECEIVER_FORWARD_TRACCAR_HOST=$FORWARD_TRACCAR_HOST' >> $APP_DIR/host.conf \
-    && echo 'DEVICE_ADMIN_EMAILS=$DEVICE_ADMIN_EMAILS' >> $APP_DIR/host.conf \
     && chown -R petcare:petcare $APP_DIR && cd $APP_DIR && docker compose up -d --remove-orphans && docker image prune -f >/dev/null \
     && docker compose ps --format 'table {{.Service}}\t{{.State}}'"

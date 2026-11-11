@@ -11,6 +11,14 @@
  *   pnpm devices command --device mt710_dog --type START_WALK|STOP_WALK|WALK_60_MIN|CUSTOM [--text "RCONF,1"]
  *   pnpm devices status [--device mt710_dog]
  *
+ * Platform administration ([K2]; on the server: docker compose exec api node dist/scripts/devices-cli.js …):
+ *   pnpm devices promote --email <user> --role ADMIN|SUPPORT|NONE
+ *   pnpm devices models
+ *   pnpm devices model-add --name "Mictrack MT710" --type TRACKER --protocol tlt2h
+ *   pnpm devices free-add --model "Mictrack MT710" --external-id <IMEI> [--name …]   (prints the box code once)
+ *   pnpm devices claim-code --device <name>                                          (new code for a free device)
+ *   pnpm devices transfer --device <name> --email <new owner> [--pet <pet name>] [--keep-history]
+ *
  * Output contains counts and times only, never coordinates or full device identifiers.
  */
 import 'reflect-metadata';
@@ -24,7 +32,7 @@ import { readdir, stat } from 'fs/promises';
 import { spawn } from 'child_process';
 import { homedir } from 'os';
 import { join, extname, basename, resolve } from 'path';
-import { DeviceCommandType, DeviceProtocol, DeviceType } from '@pet-care/shared';
+import { DeviceCommandType, DeviceProtocol, DeviceType, PlatformRole } from '@pet-care/shared';
 import { buildTypeOrmOptions } from '../config/typeorm.config';
 import { DevicesModule } from '../modules/devices/devices.module';
 import { DevicesService } from '../modules/devices/devices.service';
@@ -37,6 +45,7 @@ import { DEFAULT_EXPORT_TIME_ZONE, wallTimeToUtc } from '../modules/devices/impo
 import { receiverExportCommand } from '../modules/devices/import/vps-export';
 import { DeviceCommandsService } from '../modules/devices/control/device-commands.service';
 import { DeviceStatusService } from '../modules/devices/control/device-status.service';
+import { DeviceCatalogService } from '../modules/devices/catalog/device-catalog.service';
 
 @Module({
     imports: [
@@ -56,7 +65,13 @@ const USAGE = `Usage:
   pnpm devices import-toilets <notes file> --device <name> [--tz Europe/Warsaw] [--window 300]
   pnpm devices pull-vps --ssh <user@vps> [--key <ssh key>] [--days N | --from YYYY-MM-DD]
   pnpm devices command --device <name> --type START_WALK|STOP_WALK|WALK_60_MIN|CUSTOM [--text <custom command>]
-  pnpm devices status [--device <name>]`;
+  pnpm devices status [--device <name>]
+  pnpm devices promote --email <user email> --role ADMIN|SUPPORT|NONE
+  pnpm devices models
+  pnpm devices model-add --name <model name> --type TRACKER|PHONE --protocol tlt2h|osmand
+  pnpm devices free-add --model <model name> --external-id <id> [--name <name>]
+  pnpm devices claim-code --device <name>
+  pnpm devices transfer --device <name> --email <new owner email> [--pet <pet name>] [--keep-history]`;
 
 function mask(id: string): string {
     return id.length <= 4 ? '****' : `…${id.slice(-4)}`;
@@ -137,6 +152,8 @@ async function main(): Promise<void> {
             ssh: { type: 'string' },
             key: { type: 'string' },
             text: { type: 'string' },
+            role: { type: 'string' },
+            'keep-history': { type: 'boolean' },
         },
     });
     if (!command || command === 'help' || command === '--help') {
@@ -176,6 +193,7 @@ async function main(): Promise<void> {
                     if (!pet) throw new Error(`This user has no pet named "${values.pet}"`);
                     petId = pet.id;
                 }
+                // Admin path: the CLI may register a tracker directly (research devices).
                 const device = await app.get(DevicesService).create(user.id, {
                     type: type.toUpperCase() as DeviceType,
                     protocol: protocol.toLowerCase() as DeviceProtocol,
@@ -183,7 +201,7 @@ async function main(): Promise<void> {
                     externalId,
                     model: values.model,
                     petId,
-                });
+                }, { allowTracker: true });
                 console.log(`Registered ${device.name} (${device.type}/${device.protocol}) id=${device.id}`);
                 break;
             }
@@ -264,6 +282,82 @@ async function main(): Promise<void> {
                             (cmd ? ` last-command=${cmd.type}:${cmd.status}${cmd.acknowledgedAt ? ':acknowledged' : ''}` : ''),
                     );
                 }
+                break;
+            }
+            case 'promote': {
+                // The only way to make someone platform staff: no API, no self-service, no secrets.
+                const role = values.role?.toUpperCase();
+                if (!values.email || !role || !['ADMIN', 'SUPPORT', 'NONE'].includes(role)) throw new Error(USAGE);
+                const users = app.get<Repository<User>>(getRepositoryToken(User));
+                const user = await users.findOne({ where: { email: values.email } });
+                if (!user) throw new Error(`No user with email ${values.email}`);
+                await users.update(user.id, { platformRole: role === 'NONE' ? null : (role as PlatformRole) });
+                console.log(`${values.email}: platform role = ${role}`);
+                break;
+            }
+            case 'models': {
+                const models = await app.get(DeviceCatalogService).listModels(true);
+                if (!models.length) console.log('Catalog is empty. Use: pnpm devices model-add …');
+                for (const m of models) {
+                    console.log(`${m.name}  ${m.type}/${m.protocol}  id=${m.id}${m.isActive ? '' : '  (not supported)'}`);
+                }
+                break;
+            }
+            case 'model-add': {
+                const { name, type, protocol } = values;
+                if (!name || !type || !protocol) throw new Error(USAGE);
+                const m = await app.get(DeviceCatalogService).createModel({
+                    name,
+                    type: type.toUpperCase() as DeviceType,
+                    protocol: protocol.toLowerCase() as DeviceProtocol,
+                });
+                console.log(`Model added: ${m.name} (${m.type}/${m.protocol}) id=${m.id}`);
+                break;
+            }
+            case 'free-add': {
+                const externalId = values['external-id'];
+                if (!values.model || !externalId) throw new Error(USAGE);
+                const catalog = app.get(DeviceCatalogService);
+                const model = await catalog.findModelByName(values.model);
+                if (!model) throw new Error(`No model "${values.model}" in the catalog (pnpm devices models)`);
+                const { device, claimCode } = await catalog.createFreeDevice({
+                    modelId: model.id,
+                    externalId,
+                    name: values.name,
+                });
+                console.log(`Free device ${device.name} external=${mask(device.externalId)} id=${device.id}`);
+                console.log(`Claim code (print on the box / QR; shown only now): ${claimCode}`);
+                break;
+            }
+            case 'claim-code': {
+                if (!values.device) throw new Error(USAGE);
+                const [device] = await importer.resolveDevices(values.device);
+                const r = await app.get(DeviceCatalogService).regenerateClaimCode(device.id);
+                console.log(`${device.name}: new claim code (the old one no longer works): ${r.claimCode}`);
+                break;
+            }
+            case 'transfer': {
+                // OI-068: research devices registered on the service account → the user's real account.
+                if (!values.device || !values.email) throw new Error(USAGE);
+                const [device] = await importer.resolveDevices(values.device);
+                let petId: string | null = null;
+                if (values.pet) {
+                    const user = await app.get<Repository<User>>(getRepositoryToken(User)).findOne({ where: { email: values.email } });
+                    if (!user) throw new Error(`No user with email ${values.email}`);
+                    const pet = await app
+                        .get<Repository<Pet>>(getRepositoryToken(Pet))
+                        .findOne({ where: { ownerId: user.id, name: values.pet } });
+                    if (!pet) throw new Error(`This user has no pet named "${values.pet}"`);
+                    petId = pet.id;
+                }
+                const moved = await app.get(DeviceCatalogService).transfer(device.id, values.email, {
+                    keepHistory: values['keep-history'] === true,
+                    petId,
+                });
+                console.log(
+                    `${moved.name} → ${values.email}` +
+                        (values['keep-history'] ? ' (earlier positions stay visible)' : ' (new owner sees positions from now on)'),
+                );
                 break;
             }
             default:

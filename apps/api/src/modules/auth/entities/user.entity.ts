@@ -6,7 +6,7 @@ import {
     OneToOne,
 } from 'typeorm';
 import { Exclude } from 'class-transformer';
-import { UserRole } from '@pet-care/shared';
+import { PlatformRole, UserRole } from '@pet-care/shared';
 import { CaretakerProfile } from '../../users/entities/caretaker-profile.entity';
 
 @Entity('users')
@@ -27,6 +27,10 @@ export class User {
 
     @Column({ type: 'enum', enum: UserRole, default: UserRole.OWNER })
     role: UserRole;
+
+    // Platform staff role (ADMIN / SUPPORT). NULL for everyone else. Set only via the devices CLI.
+    @Column({ name: 'platform_role', type: 'enum', enum: PlatformRole, nullable: true })
+    platformRole: PlatformRole | null;
 
     @Column({ nullable: true, name: 'first_name' })
     firstName: string;

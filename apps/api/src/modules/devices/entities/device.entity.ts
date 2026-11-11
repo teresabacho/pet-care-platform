@@ -8,8 +8,10 @@ import {
     UpdateDateColumn,
 } from 'typeorm';
 import { DeviceProtocol, DeviceType } from '@pet-care/shared';
+import { Exclude } from 'class-transformer';
 import { User } from '../../auth/entities/user.entity';
 import { Pet } from '../../pets/entities/pet.entity';
+import { DeviceModel } from './device-model.entity';
 
 /**
  * A physical GPS source: a tracker worn by a pet or a phone carried by a caretaker.
@@ -39,12 +41,31 @@ export class Device {
     externalId: string;
 
     // Account responsible for the device: the pet owner (TRACKER) or the caretaker (PHONE).
-    @ManyToOne(() => User, { onDelete: 'CASCADE' })
+    // NULL = a free catalog device, pre-configured by an admin and waiting to be claimed ([K2]).
+    @ManyToOne(() => User, { onDelete: 'CASCADE', nullable: true })
     @JoinColumn({ name: 'user_id' })
-    user: User;
+    user: User | null;
 
-    @Column({ name: 'user_id' })
-    userId: string;
+    @Column({ name: 'user_id', type: 'uuid', nullable: true })
+    userId: string | null;
+
+    // Catalog model; NULL for devices registered before the catalog existed.
+    @ManyToOne(() => DeviceModel, { onDelete: 'SET NULL', nullable: true })
+    @JoinColumn({ name: 'model_id' })
+    catalogModel: DeviceModel | null;
+
+    @Column({ name: 'model_id', type: 'uuid', nullable: true })
+    modelId: string | null;
+
+    // bcrypt hash of the one-time claim code printed on the box. Set while the device is free.
+    @Exclude()
+    @Column({ name: 'claim_code_hash', type: 'varchar', length: 100, nullable: true, select: false })
+    claimCodeHash: string | null;
+
+    // When the current owner got the device. Positions before it belong to an earlier owner
+    // and are hidden from everyone but the platform CLI. NULL = all history (legacy / --keep-history).
+    @Column({ name: 'owned_since', type: 'timestamptz', nullable: true })
+    ownedSince: Date | null;
 
     // Pet that wears the tracker. Always NULL for PHONE.
     @ManyToOne(() => Pet, { onDelete: 'SET NULL', nullable: true })

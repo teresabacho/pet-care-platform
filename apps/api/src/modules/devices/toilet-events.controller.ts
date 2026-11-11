@@ -5,7 +5,8 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { User } from '../auth/entities/user.entity';
 import { TrackingAccessService } from '../tracking/access/tracking-access.service';
 import { ToiletEventsService } from './toilet-events.service';
-import { DevicesService } from './devices.service';
+import { DeviceAccessService } from './access/device-access.service';
+import { DeviceAction } from './access/device-access.policy';
 import { CreateToiletEventDto } from './dto/create-toilet-event.dto';
 
 @ApiTags('toilet-events')
@@ -16,7 +17,7 @@ export class ToiletEventsController {
     constructor(
         private readonly toilets: ToiletEventsService,
         private readonly access: TrackingAccessService,
-        private readonly devices: DevicesService,
+        private readonly deviceAccess: DeviceAccessService,
     ) {}
 
     @Post('tracking/sessions/:sessionId/toilet-events')
@@ -54,7 +55,8 @@ export class ToiletEventsController {
         @Param('id', ParseUUIDPipe) id: string,
         @Request() req: { user: User },
     ): Promise<ToiletEventDto[]> {
-        await this.devices.findMineById(id, req.user.id);
+        // Imported research notes with coordinates: owner only.
+        await this.deviceAccess.require(req.user, id, DeviceAction.MANAGE);
         return this.toilets.listForDevice(id);
     }
 }
