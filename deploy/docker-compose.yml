@@ -1,0 +1,75 @@
+# Production stack on the VPS: API with the GPS receiver + PostgreSQL/PostGIS + Redis + Caddy (HTTPS).
+# Lives in /opt/petcare on the server next to `app-secrets` (created by init-secrets.sh, never in git)
+# and `host.conf` (PUBLIC_HOST=...). Images are built on the Mac and shipped with deploy.sh.
+name: petcare
+
+services:
+  postgres:
+    image: postgis/postgis:16-3.4
+    restart: unless-stopped
+    env_file: app-secrets
+    environment:
+      POSTGRES_DB: petcare
+      POSTGRES_USER: petcare
+    # Small instance (1 GB RAM): keep PostgreSQL lean.
+    command: postgres -c shared_buffers=64MB -c max_connections=30 -c work_mem=4MB
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U petcare -d petcare"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --save "" --appendonly no --maxmemory 64mb --maxmemory-policy allkeys-lru
+
+  api:
+    image: petcare-api:latest
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    env_file:
+      - app-secrets
+      - host.conf
+    environment:
+      NODE_OPTIONS: --max-old-space-size=320
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USERNAME: petcare
+      DB_NAME: petcare
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      RECEIVER_ENABLED: "1"
+      ENABLE_GPS_EMULATOR: "false"
+      TRACCAR_AUTO_IMPORT: "0"
+      JWT_ACCESS_EXPIRATION: 15m
+      JWT_REFRESH_EXPIRATION: 7d
+      PAYMENTS_PROVIDER: stub
+    ports:
+      # Device ports are public; the REST API (3000) is reached only through Caddy.
+      - "5030:5030"   # MT710, tlt2h over TCP
+      - "5055:5055"   # phone, osmand over HTTP (Traccar Client)
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [api]
+    env_file: host.conf
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

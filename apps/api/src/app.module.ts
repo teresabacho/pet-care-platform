@@ -22,6 +22,7 @@ import { ChatModule } from './modules/chat/chat.module';
 import { PaymentsModule } from './modules/payments/payments.module';
 import { DevicesModule } from './modules/devices/devices.module';
 import { GeocodingModule } from './modules/geocoding/geocoding.module';
+import { ReceiverModule } from './modules/devices/receiver/receiver.module';
 import { buildTypeOrmOptions } from './config/typeorm.config';
 
 @Module({
@@ -60,6 +61,7 @@ import { buildTypeOrmOptions } from './config/typeorm.config';
     GeoModule,
     DevicesModule,
     GeocodingModule,
+    ReceiverModule,
   ],
 })
 export class AppModule {}

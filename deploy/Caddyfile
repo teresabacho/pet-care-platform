@@ -1,0 +1,11 @@
+# HTTPS with an automatic Let's Encrypt certificate for PUBLIC_HOST (from host.conf).
+{$PUBLIC_HOST} {
+	encode gzip
+	# Traccar Client may use https://<host>/osmand instead of http://<host>:5055.
+	handle_path /osmand* {
+		reverse_proxy api:5055
+	}
+	handle {
+		reverse_proxy api:3000
+	}
+}
