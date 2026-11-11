@@ -1,7 +1,7 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
-import { DeviceCommandDto, DeviceLastPositionDto, DeviceStatusDto } from '@pet-care/shared';
+import { DeviceCommandDto, DeviceStatusDto } from '@pet-care/shared';
 import { Device } from '../entities/device.entity';
 import { DeviceCommand } from '../entities/device-command.entity';
 import { DeviceState } from '../entities/device-state.entity';
@@ -71,24 +71,6 @@ export class DeviceStatusService {
             signal: null,
             waitingForGps: online && noFix !== null && (fixReceived === null || noFix > fixReceived),
             lastCommand: lastCommand ? toCommandDto(lastCommand) : null,
-        };
-    }
-
-    /** Newest stored position (owner only — the controller checks ownership). */
-    async getLastPosition(device: Device): Promise<DeviceLastPositionDto> {
-        const [row] = (await this.dataSource.query(
-            `SELECT fix_time, ST_Y(geog::geometry) AS lat, ST_X(geog::geometry) AS lng, speed_knots, course
-               FROM device_positions WHERE device_id = $1 ORDER BY fix_time DESC LIMIT 1`,
-            [device.id],
-        )) as Array<{ fix_time: Date; lat: number; lng: number; speed_knots: number | null; course: number | null }>;
-        if (!row) throw new NotFoundException('Від пристрою ще немає точок');
-        return {
-            deviceId: device.id,
-            fixTime: new Date(row.fix_time).toISOString(),
-            latitude: row.lat,
-            longitude: row.lng,
-            speedKnots: row.speed_knots,
-            course: row.course,
         };
     }
 }

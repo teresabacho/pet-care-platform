@@ -24,7 +24,18 @@ export class DevicesService {
         @InjectRepository(CaretakerProfile) private readonly profileRepo: Repository<CaretakerProfile>,
     ) {}
 
-    async create(userId: string, dto: CreateDeviceDto): Promise<Device> {
+    /**
+     * Register a device directly. Caretakers add their PHONE here. A TRACKER enters the platform
+     * through the catalog (admin adds it free → owner claims it with the code), so registering one
+     * directly is reserved for platform admins (research devices) and the CLI: otherwise anyone could
+     * squat on an IMEI they read off someone else's tracker.
+     */
+    async create(userId: string, dto: CreateDeviceDto, opts: { allowTracker: boolean }): Promise<Device> {
+        if (dto.type === DeviceType.TRACKER && !opts.allowTracker) {
+            throw new ForbiddenException(
+                'Трекер додається за номером і кодом з коробки (POST /devices/claim)',
+            );
+        }
         await this.assertTypeRules(userId, dto.type, dto.petId);
         const device = this.repo.create({
             type: dto.type,
@@ -34,6 +45,7 @@ export class DevicesService {
             externalId: dto.externalId,
             userId,
             petId: dto.petId ?? null,
+            ownedSince: null,
         });
         try {
             return await this.repo.save(device);
@@ -46,15 +58,8 @@ export class DevicesService {
         return this.repo.find({ where: { userId }, order: { createdAt: 'ASC' } });
     }
 
-    async findMineById(id: string, userId: string): Promise<Device> {
-        const device = await this.repo.findOne({ where: { id } });
-        if (!device) throw new NotFoundException('Пристрій не знайдено');
-        if (device.userId !== userId) throw new ForbiddenException('Доступ заборонено: це не ваш пристрій');
-        return device;
-    }
-
-    async update(id: string, userId: string, dto: UpdateDeviceDto): Promise<Device> {
-        const device = await this.findMineById(id, userId);
+    /** `device` comes from DeviceAccessService.require(…, MANAGE): the caller is its owner. */
+    async update(device: Device, userId: string, dto: UpdateDeviceDto): Promise<Device> {
         if (dto.petId !== undefined) await this.assertTypeRules(userId, device.type, dto.petId);
         Object.assign(device, {
             ...(dto.model !== undefined && { model: dto.model }),
@@ -65,8 +70,11 @@ export class DevicesService {
         return this.repo.save(device);
     }
 
-    async remove(id: string, userId: string): Promise<void> {
-        const device = await this.findMineById(id, userId);
+    /** Delete with all raw positions. Catalog trackers are released instead (they go back to the catalog). */
+    async remove(device: Device): Promise<void> {
+        if (device.modelId && device.type === DeviceType.TRACKER) {
+            throw new BadRequestException('Трекер з каталогу не видаляється — відв’яжіть його (POST /devices/:id/release)');
+        }
         await this.repo.remove(device);
     }
 

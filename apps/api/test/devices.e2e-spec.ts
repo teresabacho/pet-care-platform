@@ -13,6 +13,7 @@ import {
     createE2eApp,
     createInProgressBooking,
     createTrackingFixture,
+    setPlatformRole,
     TrackingFixture,
 } from './utils/tracking-fixture';
 
@@ -53,7 +54,16 @@ describe('Devices, raw positions and toilet events (e2e)', () => {
             await request(server()).get('/devices').expect(401);
         });
 
-        it('owner registers a tracker for their pet', async () => {
+        it('403: an owner cannot register a tracker directly (only by claim code)', async () => {
+            await request(server())
+                .post('/devices')
+                .set('Authorization', `Bearer ${fx.owner.token}`)
+                .send({ type: DeviceType.TRACKER, protocol: DeviceProtocol.TLT2H, name: 'x', externalId: uid(), petId: fx.petId })
+                .expect(403);
+        });
+
+        it('a platform admin registers a tracker directly for their pet (research devices)', async () => {
+            await setPlatformRole(dataSource, fx.owner.id, 'ADMIN');
             trackerExternalId = uid();
             const res = await request(server())
                 .post('/devices')
@@ -68,6 +78,7 @@ describe('Devices, raw positions and toilet events (e2e)', () => {
                 })
                 .expect(201);
             expect(res.body).toMatchObject({ type: 'TRACKER', protocol: 'tlt2h', petId: fx.petId, userId: fx.owner.id });
+            expect(res.body).not.toHaveProperty('claimCodeHash');
             trackerId = res.body.id;
         });
 
@@ -85,14 +96,17 @@ describe('Devices, raw positions and toilet events (e2e)', () => {
                 .set('Authorization', `Bearer ${fx.owner.token}`)
                 .send({ type: DeviceType.TRACKER, protocol: DeviceProtocol.TLT2H, name: 'dup', externalId: trackerExternalId })
                 .expect(409);
+            await setPlatformRole(dataSource, fx.owner.id, null);
         });
 
-        it('403 when linking a tracker to someone else’s pet', async () => {
+        it('403 when an admin links a tracker to someone else’s pet', async () => {
+            await setPlatformRole(dataSource, fx.stranger.id, 'ADMIN');
             await request(server())
                 .post('/devices')
                 .set('Authorization', `Bearer ${fx.stranger.token}`)
                 .send({ type: DeviceType.TRACKER, protocol: DeviceProtocol.TLT2H, name: 'x', externalId: uid(), petId: fx.petId })
                 .expect(403);
+            await setPlatformRole(dataSource, fx.stranger.id, null);
         });
 
         it('403 when a non-caretaker registers a phone', async () => {

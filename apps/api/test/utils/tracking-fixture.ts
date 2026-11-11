@@ -101,6 +101,15 @@ export async function createTrackingFixture(app: INestApplication, prefix: strin
     };
 }
 
+/** Platform staff role straight in the DB (the API has no way to set it — only the devices CLI). */
+export async function setPlatformRole(
+    dataSource: DataSource,
+    userId: string,
+    role: 'ADMIN' | 'SUPPORT' | null,
+): Promise<void> {
+    await dataSource.query('UPDATE users SET platform_role = $2 WHERE id = $1', [userId, role]);
+}
+
 let dayOffset = 0;
 
 /** Every new booking needs a place (synthetic point in Lviv); the reachability check uses it. */

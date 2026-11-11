@@ -3,6 +3,15 @@ export enum UserRole {
     CARETAKER = 'CARETAKER',
 }
 
+// Platform staff role, separate from UserRole (which anyone picks at sign-up).
+// Set only through the devices CLI (`pnpm devices promote`), never via the API.
+// ADMIN — device catalog, free devices, custom tracker commands; SUPPORT — technical
+// device status. Neither sees coordinates without an active owner grant.
+export enum PlatformRole {
+    ADMIN = 'ADMIN',
+    SUPPORT = 'SUPPORT',
+}
+
 export enum ServiceType {
     WALKING = 'WALKING',
     PET_SITTING = 'PET_SITTING',

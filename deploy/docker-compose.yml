@@ -46,8 +46,8 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: "6379"
       RECEIVER_ENABLED: "1"
-      # RECEIVER_FORWARD_TRACCAR_HOST (copy to Traccar) and DEVICE_ADMIN_EMAILS come from host.conf,
-      # written by deploy.sh from FORWARD_TRACCAR_HOST / DEVICE_ADMIN_EMAILS; empty = off.
+      # RECEIVER_FORWARD_TRACCAR_HOST (copy to Traccar) comes from host.conf,
+      # written by deploy.sh from FORWARD_TRACCAR_HOST; empty = off.
       ENABLE_GPS_EMULATOR: "false"
       TRACCAR_AUTO_IMPORT: "0"
       JWT_ACCESS_EXPIRATION: 15m
