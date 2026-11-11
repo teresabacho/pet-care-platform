@@ -1,0 +1,12 @@
+# Build context for deploy/api.Dockerfile (only the API and the shared package are needed).
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+.git
+.*
+data
+docs
+deploy
+tools
+apps/web
