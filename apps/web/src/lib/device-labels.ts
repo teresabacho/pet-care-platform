@@ -78,7 +78,8 @@ export function formatAgo(iso: string | null, now: number = Date.now()): string 
   if (!iso) return 'ще не було'
   const s = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000))
   if (s < 60) return 'щойно'
-  const m = Math.round(s / 60)
+  // Whole minutes passed (like the silent-phone warning), so «8 хв тому» never shows as 9.
+  const m = Math.floor(s / 60)
   if (m < 60) return `${m} хв тому`
   const h = Math.round(m / 60)
   if (h < 48) return `${h} год тому`

@@ -30,6 +30,9 @@ import { useTrackingSocket, type LivePoint } from '../hooks/useTrackingSocket'
 import { useAuthStore } from '../store/authStore'
 import type { Booking } from '../types'
 import { cn } from '@/lib/utils'
+import PhoneLinkStatus from '@/components/devices/PhoneLinkStatus'
+import { usePhoneWalkStatus } from '@/hooks/usePhoneWalkStatus'
+import { devicesService } from '../services/devices.service'
 
 delete (L.Icon.Default.prototype as unknown as Record<string, unknown>)._getIconUrl
 L.Icon.Default.mergeOptions({
@@ -138,6 +141,20 @@ export default function BookingTrackingPage() {
 
   const isCaretaker = user?.id === booking?.caretakerId
   const isOwner = user?.id === booking?.ownerId
+
+  // [M] Caretaker's phone: the caretaker sees it during the booking, the pet owner only while a walk runs.
+  const bookingActive =
+    booking?.status === BookingStatus.HANDOVER_PENDING ||
+    booking?.status === BookingStatus.IN_PROGRESS ||
+    booking?.status === BookingStatus.RETURN_PENDING
+  const watchPhone = !!bookingId && bookingActive && (isCaretaker || (isOwner && !!activeSegment))
+  const loadPhoneStatus = useCallback(
+    () => devicesService.getBookingPhoneStatus(bookingId as string),
+    // A new walk refreshes the status at once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [bookingId, activeSegment?.id],
+  )
+  const phoneStatus = usePhoneWalkStatus(watchPhone ? loadPhoneStatus : null)
 
   // Default: активна > остання за часом. Користувач може перебити кліком.
   const defaultSegmentId = useMemo<string | null>(() => {
@@ -554,6 +571,20 @@ export default function BookingTrackingPage() {
           </p>
         )}
       </div>
+
+      {/* [M] Is the caretaker's phone sending points? */}
+      {phoneStatus && (isCaretaker || phoneStatus.walkStartedAt) && (
+        <div className="rounded-lg border border-zinc-200 bg-white p-4 mb-3">
+          <h2 className="text-sm font-semibold text-zinc-900 mb-2">
+            {isCaretaker ? 'Ваш телефон' : 'Телефон доглядальника'}
+          </h2>
+          <PhoneLinkStatus
+            status={phoneStatus}
+            viewer={isCaretaker ? 'caretaker' : 'owner'}
+            guideDeviceId={phoneStatus.phones[0]?.deviceId ?? null}
+          />
+        </div>
+      )}
 
       <div className="rounded-lg overflow-hidden border border-zinc-200 mb-2">
         <div ref={mapRef} className="w-full h-[480px]" />

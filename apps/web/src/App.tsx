@@ -23,6 +23,7 @@ import StubCheckoutPage from './pages/StubCheckoutPage'
 import DevicesPage from './pages/DevicesPage'
 import DeviceDetailPage from './pages/DeviceDetailPage'
 import AddTrackerPage from './pages/AddTrackerPage'
+import PhoneGuidePage from './pages/PhoneGuidePage'
 import AddPhonePage from './pages/AddPhonePage'
 import AdminLayout from './pages/admin/AdminLayout'
 import AdminLoginPage from './pages/admin/AdminLoginPage'
@@ -84,6 +85,7 @@ export default function App() {
             <Route path="/devices" element={<DevicesPage />} />
             <Route path="/devices/add" element={<AddTrackerPage />} />
             <Route path="/devices/add-phone" element={<AddPhonePage />} />
+            <Route path="/devices/phone-guide" element={<PhoneGuidePage />} />
             <Route path="/devices/:id" element={<DeviceDetailPage />} />
             <Route
               path="/settings/caretaker-profile"

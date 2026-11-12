@@ -15,6 +15,7 @@ import {
   type DeviceDto,
   type DeviceEventDto,
   type DeviceModelDto,
+  type UpdateDeviceModelRequest,
   type DeviceTrackDto,
   type Paged,
   type StaffAccountDto,
@@ -125,6 +126,13 @@ export const adminService = {
   async createModel(body: CreateDeviceModelRequest): Promise<DeviceModelDto> {
     const { data } = await adminApi.post<DeviceModelDto>('/admin/device-models', body)
     return data
+  },
+  async updateModel(id: string, body: UpdateDeviceModelRequest): Promise<DeviceModelDto> {
+    const { data } = await adminApi.patch<DeviceModelDto>(`/admin/device-models/${id}`, body)
+    return data
+  },
+  async deleteModel(id: string): Promise<void> {
+    await adminApi.delete(`/admin/device-models/${id}`)
   },
   async createFreeDevice(body: CreateFreeDeviceRequest): Promise<DeviceClaimCodeDto> {
     const { data } = await adminApi.post<DeviceClaimCodeDto>('/admin/devices', body)

@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { ChevronRight, KeyRound, Loader2 } from 'lucide-react'
+import { ChevronRight, KeyRound, Loader2, Pencil, Trash2 } from 'lucide-react'
 import {
+  DEFAULT_PROTOCOL_BY_TYPE,
   DeviceProtocol,
   DeviceType,
   PlatformRole,
@@ -15,7 +16,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { adminService } from '../../services/admin.service'
 import { useAdminAuthStore } from '../../store/adminAuthStore'
-import { adminErrorMessage as deviceErrorMessage } from '@/lib/admin-labels'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { PROTOCOL_LABELS, TYPE_HINTS, adminErrorMessage as deviceErrorMessage } from '@/lib/admin-labels'
 import { TYPE_LABELS } from '@/lib/device-labels'
 
 const SELECT_CLASS =
@@ -43,6 +45,140 @@ function ClaimCodeNotice({ number, result, onClose }: { number: string; result: 
   )
 }
 
+function Hint({ children }: { children: ReactNode }) {
+  return <p className="text-xs text-muted-foreground">{children}</p>
+}
+
+interface ModelValues {
+  name: string
+  type: DeviceType
+  protocol: DeviceProtocol
+  isActive: boolean
+}
+
+/**
+ * Add / edit a catalog model (OI-120). Protocol follows the type unless changed by hand.
+ * `locked` = devices already use the model: only the name and "supported" can change.
+ */
+function ModelForm({
+  initial,
+  locked = 0,
+  submitLabel,
+  onSubmit,
+  onCancel,
+}: {
+  initial?: ModelValues
+  locked?: number
+  submitLabel: string
+  onSubmit: (v: ModelValues) => Promise<void>
+  onCancel?: () => void
+}) {
+  const editing = !!initial
+  const [name, setName] = useState(initial?.name ?? '')
+  const [type, setType] = useState<DeviceType>(initial?.type ?? DeviceType.TRACKER)
+  const [protocol, setProtocol] = useState<DeviceProtocol>(initial?.protocol ?? DEFAULT_PROTOCOL_BY_TYPE[DeviceType.TRACKER])
+  const [isActive, setIsActive] = useState(initial?.isActive ?? true)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const idp = editing ? 'edit-model' : 'new-model'
+
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setError(null)
+    try {
+      await onSubmit({ name: name.trim(), type, protocol, isActive })
+      if (!editing) setName('')
+    } catch (err) {
+      setError(deviceErrorMessage(err, editing ? 'Не вдалося зберегти модель.' : 'Не вдалося додати модель.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={`${idp}-name`}>Назва моделі</Label>
+        <Input id={`${idp}-name`} value={name} onChange={(e) => setName(e.target.value)} placeholder="напр. Mictrack MT710" />
+        <Hint>Як модель називається у виробника. Її бачать власники в списку моделей.</Hint>
+      </div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={`${idp}-type`}>Тип пристрою</Label>
+          <select
+            id={`${idp}-type`}
+            className={SELECT_CLASS}
+            value={type}
+            disabled={locked > 0}
+            onChange={(e) => {
+              const t = e.target.value as DeviceType
+              setType(t)
+              setProtocol(DEFAULT_PROTOCOL_BY_TYPE[t])
+            }}
+          >
+            {Object.values(DeviceType).map((t) => (
+              <option key={t} value={t}>
+                {TYPE_LABELS[t]}
+              </option>
+            ))}
+          </select>
+          <Hint>{TYPE_HINTS[type]}</Hint>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={`${idp}-protocol`}>Протокол</Label>
+          <select
+            id={`${idp}-protocol`}
+            className={SELECT_CLASS}
+            value={protocol}
+            disabled={locked > 0}
+            onChange={(e) => setProtocol(e.target.value as DeviceProtocol)}
+          >
+            {Object.values(DeviceProtocol).map((p) => (
+              <option key={p} value={p}>
+                {PROTOCOL_LABELS[p]}
+              </option>
+            ))}
+          </select>
+          <Hint>
+            «Мова», якою пристрій надсилає дані на наш сервер. Підставляється за типом — змінюйте, лише якщо модель
+            «говорить» іншою мовою.
+          </Hint>
+        </div>
+      </div>
+      {locked > 0 && (
+        <Hint>
+          Тип і протокол не змінюються: модель уже використовують пристрої ({locked}). Можна змінити назву або позначити
+          модель як непідтримувану.
+        </Hint>
+      )}
+      {editing && (
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-0.5" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} />
+          <span>
+            Підтримується
+            <span className="block text-xs text-muted-foreground">
+              Якщо зняти позначку, нові пристрої цієї моделі не додаватимуться; наявні працюють далі.
+            </span>
+          </span>
+        </label>
+      )}
+      {error && <p className="text-sm text-red-700">{error}</p>}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" variant={editing ? 'default' : 'outline'} disabled={busy || !name.trim()}>
+          {busy && <Loader2 className="animate-spin" />}
+          {submitLabel}
+        </Button>
+        {onCancel && (
+          <Button type="button" variant="ghost" onClick={onCancel}>
+            Скасувати
+          </Button>
+        )}
+      </div>
+    </form>
+  )
+}
+
 /**
  * Catalog ([K2], moved into the admin panel in [L]): supported models, free pre-configured
  * devices waiting to be claimed and their one-time claim codes. No coordinates here.
@@ -60,9 +196,9 @@ export default function AdminCatalogPage() {
   const [formError, setFormError] = useState<string | null>(null)
   const [issued, setIssued] = useState<{ number: string; result: DeviceClaimCodeDto } | null>(null)
 
-  const [modelName, setModelName] = useState('')
-  const [modelType, setModelType] = useState<DeviceType>(DeviceType.TRACKER)
-  const [modelProtocol, setModelProtocol] = useState<DeviceProtocol>(DeviceProtocol.TLT2H)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState<DeviceModelDto | null>(null)
+  const [modelNote, setModelNote] = useState<{ id: string; text: string } | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -109,14 +245,41 @@ export default function AdminCatalogPage() {
     }
   }
 
-  async function addModel(e: FormEvent) {
-    e.preventDefault()
+  async function addModel(v: ModelValues) {
+    await adminService.createModel({ name: v.name, type: v.type, protocol: v.protocol })
+    await load()
+  }
+
+  async function saveModel(m: DeviceModelDto, v: ModelValues) {
+    const used = (m.deviceCount ?? 0) > 0
+    await adminService.updateModel(m.id, {
+      name: v.name,
+      isActive: v.isActive,
+      ...(!used && { type: v.type, protocol: v.protocol }),
+    })
+    setEditingId(null)
+    await load()
+  }
+
+  function askDelete(m: DeviceModelDto) {
+    setModelNote(null)
+    if ((m.deviceCount ?? 0) > 0) {
+      setModelNote({
+        id: m.id,
+        text: `Модель не можна видалити: її використовують пристрої (${m.deviceCount}). Відкрийте «Змінити» і зніміть позначку «Підтримується» — тоді нові пристрої цієї моделі не додаватимуться.`,
+      })
+      return
+    }
+    setDeleting(m)
+  }
+
+  async function confirmDelete() {
+    if (!deleting) return
     try {
-      await adminService.createModel({ name: modelName.trim(), type: modelType, protocol: modelProtocol })
-      setModelName('')
+      await adminService.deleteModel(deleting.id)
       await load()
     } catch (err) {
-      setError(deviceErrorMessage(err, 'Не вдалося додати модель.'))
+      setModelNote({ id: deleting.id, text: deviceErrorMessage(err, 'Не вдалося видалити модель.') })
     }
   }
 
@@ -126,9 +289,17 @@ export default function AdminCatalogPage() {
     <div>
       <div className="max-w-3xl flex flex-col gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">Каталог</h1>
+          <h1 className="text-2xl font-semibold">Трекери для видачі</h1>
           <p className="text-sm text-muted-foreground">
-            Моделі й вільні налаштовані пристрої. Власник додає трекер за номером і одноразовим кодом з коробки.
+            Трекери, які платформа видає власникам тварин: власник додає трекер за номером і одноразовим кодом з
+            коробки. Тут же — список підтримуваних моделей.
+          </p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Свої тестові чи дослідницькі пристрої додавайте не тут, а в{' '}
+            <Link to="/admin/map" className="font-medium text-zinc-900 underline">
+              «Мої пристрої» → «Додати пристрій»
+            </Link>
+            .
           </p>
         </div>
 
@@ -137,7 +308,11 @@ export default function AdminCatalogPage() {
 
         {isAdmin && (
           <Card className="p-4">
-            <h2 className="mb-3 font-semibold">Додати вільний пристрій</h2>
+            <h2 className="font-semibold">Додати трекер для видачі</h2>
+            <p className="mb-3 text-sm text-muted-foreground">
+              Налаштований трекер, який ще нікому не належить. Після додавання ви отримаєте одноразовий код — його
+              кладуть у коробку разом із номером.
+            </p>
             <form onSubmit={addFree} className="flex flex-col gap-3">
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="free-model">Модель</Label>
@@ -149,14 +324,20 @@ export default function AdminCatalogPage() {
                     </option>
                   ))}
                 </select>
+                <Hint>Від моделі залежать тип і протокол пристрою. Немає потрібної — додайте її нижче, у «Моделі».</Hint>
               </div>
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor="free-number">Номер (IMEI або ідентифікатор телефона)</Label>
+                <Label htmlFor="free-number">Номер пристрою</Label>
                 <Input id="free-number" autoComplete="off" value={number} onChange={(e) => setNumber(e.target.value)} />
+                <Hint>
+                  Для трекера — IMEI (15 цифр на наклейці або на коробці). Для телефона — Device identifier із
+                  застосунку Traccar Client.
+                </Hint>
               </div>
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="free-name">Назва (необов’язково)</Label>
                 <Input id="free-name" value={name} onChange={(e) => setName(e.target.value)} />
+                <Hint>Як пристрій називатиметься у списках. Власник зможе змінити назву після додавання.</Hint>
               </div>
               {formError && <p className="text-sm text-red-700">{formError}</p>}
               <Button type="submit" className="self-start" disabled={busy || !modelId || number.trim().length < 4}>
@@ -198,46 +379,74 @@ export default function AdminCatalogPage() {
         </section>
 
         <Card className="p-4 flex flex-col gap-3">
-          <h2 className="font-semibold">Моделі</h2>
+          <div>
+            <h2 className="font-semibold">Моделі</h2>
+            <p className="text-sm text-muted-foreground">
+              Які пристрої вміє приймати наш сервер. Модель визначає тип пристрою і протокол — «мову», якою він
+              надсилає дані.
+            </p>
+          </div>
           <ul className="text-sm divide-y divide-zinc-100">
             {models.map((m) => (
-              <li key={m.id} className="py-1.5 flex justify-between gap-2">
-                <span>{m.name}</span>
-                <span className="text-muted-foreground">
-                  {TYPE_LABELS[m.type]} · {m.protocol}
-                  {!m.isActive && ' · не підтримується'}
-                </span>
+              <li key={m.id} className="py-2 flex flex-col gap-2">
+                {editingId === m.id ? (
+                  <ModelForm
+                    initial={{ name: m.name, type: m.type, protocol: m.protocol, isActive: m.isActive }}
+                    locked={m.deviceCount ?? 0}
+                    submitLabel="Зберегти"
+                    onSubmit={(v) => saveModel(m, v)}
+                    onCancel={() => setEditingId(null)}
+                  />
+                ) : (
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="font-medium">{m.name}</span>
+                    <span className="text-muted-foreground">
+                      {TYPE_LABELS[m.type]} · {PROTOCOL_LABELS[m.protocol] ?? m.protocol}
+                      {!m.isActive && ' · не підтримується'}
+                      {` · пристроїв: ${m.deviceCount ?? 0}`}
+                    </span>
+                    {isAdmin && (
+                      <span className="ml-auto flex gap-1">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            setModelNote(null)
+                            setEditingId(m.id)
+                          }}
+                        >
+                          <Pencil /> Змінити
+                        </Button>
+                        <Button variant="ghost" size="sm" className="text-red-700" onClick={() => askDelete(m)}>
+                          <Trash2 /> Видалити
+                        </Button>
+                      </span>
+                    )}
+                  </div>
+                )}
+                {modelNote?.id === m.id && (
+                  <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">{modelNote.text}</p>
+                )}
               </li>
             ))}
           </ul>
           {isAdmin && (
-            <form onSubmit={addModel} className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto_auto_auto]">
-              <Input placeholder="Назва моделі" value={modelName} onChange={(e) => setModelName(e.target.value)} aria-label="Назва моделі" />
-              <select className={SELECT_CLASS} value={modelType} onChange={(e) => setModelType(e.target.value as DeviceType)} aria-label="Тип">
-                {Object.values(DeviceType).map((t) => (
-                  <option key={t} value={t}>
-                    {TYPE_LABELS[t]}
-                  </option>
-                ))}
-              </select>
-              <select
-                className={SELECT_CLASS}
-                value={modelProtocol}
-                onChange={(e) => setModelProtocol(e.target.value as DeviceProtocol)}
-                aria-label="Протокол"
-              >
-                {Object.values(DeviceProtocol).map((p) => (
-                  <option key={p} value={p}>
-                    {p}
-                  </option>
-                ))}
-              </select>
-              <Button type="submit" variant="outline" disabled={!modelName.trim()}>
-                Додати модель
-              </Button>
-            </form>
+            <div className="border-t border-zinc-100 pt-3">
+              <h3 className="mb-2 text-sm font-semibold">Додати модель</h3>
+              <ModelForm submitLabel="Додати модель" onSubmit={addModel} />
+            </div>
           )}
         </Card>
+
+        <ConfirmDialog
+          open={!!deleting}
+          onOpenChange={(o) => !o && setDeleting(null)}
+          title={`Видалити модель «${deleting?.name ?? ''}»?`}
+          description="Модель зникне з каталогу. Жоден пристрій її не використовує, тож нічого більше не зміниться."
+          confirmLabel="Видалити"
+          variant="destructive"
+          onConfirm={confirmDelete}
+        />
       </div>
     </div>
   )

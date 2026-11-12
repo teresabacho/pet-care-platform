@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Bell, ChevronRight, Loader2, Plus } from 'lucide-react'
-import { AdminDeviceScope, DeviceProtocol, DeviceType, PlatformRole, type AdminDeviceDto } from '@pet-care/shared'
+import { AdminDeviceScope, DEFAULT_PROTOCOL_BY_TYPE, DeviceType, PlatformRole, type AdminDeviceDto } from '@pet-care/shared'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -16,10 +16,7 @@ import { TYPE_LABELS } from '@/lib/device-labels'
 const SELECT_CLASS =
   'h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 
-const PROTOCOL_OF: Record<DeviceType, DeviceProtocol> = {
-  [DeviceType.TRACKER]: DeviceProtocol.TLT2H,
-  [DeviceType.PHONE]: DeviceProtocol.OSMAND,
-}
+const PROTOCOL_OF = DEFAULT_PROTOCOL_BY_TYPE
 
 function AddDeviceForm({ onAdded }: { onAdded: () => void }) {
   const [type, setType] = useState<DeviceType>(DeviceType.TRACKER)
@@ -125,6 +122,14 @@ export default function AdminMapPage() {
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
           <h1 className="text-2xl font-semibold">Мої пристрої</h1>
+          <p className="text-sm text-muted-foreground">
+            Ваші тестові й дослідницькі пристрої — додаються кнопкою «Додати пристрій». Трекери, які видаються
+            власникам тварин, — у розділі{' '}
+            <Link to="/admin/catalog" className="font-medium text-zinc-900 underline">
+              «Трекери для видачі»
+            </Link>
+            .
+          </p>
           <p className="text-sm text-muted-foreground">Зелений — на зв’язку, жовтий — шукає GPS, сірий — не на зв’язку.</p>
         </div>
         {isAdmin && (
