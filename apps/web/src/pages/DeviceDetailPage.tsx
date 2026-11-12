@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Battery, Loader2, MapPin, Play, RefreshCw, Satellite, Square, Timer, Trash2 } from 'lucide-react'
+import { ArrowLeft, Battery, BookOpen, Loader2, MapPin, Play, RefreshCw, Satellite, Square, Timer, Trash2 } from 'lucide-react'
 import {
   DeviceAccessRelation,
   DeviceCommandType,
@@ -17,6 +17,8 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { cn } from '@/lib/utils'
 import DeviceMap, { type MapPoint } from '@/components/devices/DeviceMap'
 import SupportAccessSection from '@/components/devices/SupportAccessSection'
+import PhoneLinkStatus from '@/components/devices/PhoneLinkStatus'
+import { usePhoneWalkStatus } from '@/hooks/usePhoneWalkStatus'
 import { acceptsCommands, devicesService, type DeviceView } from '../services/devices.service'
 import {
   COMMAND_LABELS,
@@ -176,6 +178,9 @@ export default function DeviceDetailPage() {
   }, [id])
 
   const showCommands = !!device && device.canSendCommands && acceptsCommands(device.protocol)
+  const ownPhone = !!device && device.isOwner && device.type === DeviceType.PHONE
+  const loadPhoneStatus = useCallback(() => devicesService.getPhoneWalkStatus(id), [id])
+  const phoneStatus = usePhoneWalkStatus(ownPhone ? loadPhoneStatus : null)
 
   // Status + commands: every 10 s (MT710 in sleep mode answers only now and then).
   useEffect(() => {
@@ -315,6 +320,24 @@ export default function DeviceDetailPage() {
           <Card className="p-4">
             <h2 className="mb-1 font-semibold">Стан</h2>
             <StatusPanel status={status} />
+          </Card>
+        )}
+
+        {ownPhone && (
+          <Card className="p-4 flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-semibold">Запис прогулянок</h2>
+              <Button asChild variant="outline" size="sm">
+                <Link to={`/devices/phone-guide?device=${device.id}`}>
+                  <BookOpen /> Інструкція з налаштування
+                </Link>
+              </Button>
+            </div>
+            {phoneStatus ? (
+              <PhoneLinkStatus status={phoneStatus} viewer="caretaker" guideDeviceId={device.id} />
+            ) : (
+              <p className="text-sm text-muted-foreground">Завантажуємо…</p>
+            )}
           </Card>
         )}
 

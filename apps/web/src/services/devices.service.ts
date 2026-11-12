@@ -12,6 +12,7 @@ import {
   type DeviceStatusDto,
   type DeviceSupportGrantDto,
   type DeviceTrackDto,
+  type PhoneWalkStatusDto,
   type SharedDeviceDto,
 } from '@pet-care/shared'
 
@@ -120,6 +121,18 @@ export const devicesService = {
 
   async remove(id: string): Promise<void> {
     await apiClient.delete(`/devices/${id}`)
+  },
+
+  /** Own phone: does it send points, and is it silent during the caretaker's running walk ([M]). */
+  async getPhoneWalkStatus(id: string): Promise<PhoneWalkStatusDto> {
+    const { data } = await apiClient.get<PhoneWalkStatusDto>(`/devices/${id}/walk-status`)
+    return data
+  },
+
+  /** Caretaker's phone for a booking (owner: only while a walk runs). Times only. */
+  async getBookingPhoneStatus(bookingId: string): Promise<PhoneWalkStatusDto> {
+    const { data } = await apiClient.get<PhoneWalkStatusDto>(`/bookings/${bookingId}/phone-status`)
+    return data
   },
 
   async getStatus(id: string): Promise<DeviceStatusDto> {

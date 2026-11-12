@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
@@ -73,10 +73,10 @@ export class DeviceAdminController {
 
     @Get('device-models')
     @PlatformRoles(PlatformRole.ADMIN, PlatformRole.SUPPORT)
-    @ApiOperation({ summary: 'Каталог моделей, разом із непідтримуваними' })
+    @ApiOperation({ summary: 'Каталог моделей, разом із непідтримуваними; deviceCount — скільки пристроїв її використовують' })
     @ApiResponse({ status: 200, description: 'Моделі' })
-    listModels(): Promise<DeviceModel[]> {
-        return this.catalog.listModels(true);
+    listModels(): Promise<Array<DeviceModel & { deviceCount: number }>> {
+        return this.catalog.listModelsWithUsage();
     }
 
     @Post('device-models')
@@ -90,11 +90,23 @@ export class DeviceAdminController {
 
     @Patch('device-models/:id')
     @PlatformRoles(PlatformRole.ADMIN)
-    @ApiOperation({ summary: 'Перейменувати модель або позначити як непідтримувану' })
+    @ApiOperation({ summary: 'Змінити модель: назву, «підтримується»; тип і протокол — лише поки її не використовує жоден пристрій' })
     @ApiResponse({ status: 200, description: 'Модель оновлено' })
     @ApiResponse({ status: 404, description: 'Модель не знайдено' })
+    @ApiResponse({ status: 409, description: 'Така назва вже є, або модель використовують пристрої (тип/протокол)' })
     updateModel(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateDeviceModelDto): Promise<DeviceModel> {
         return this.catalog.updateModel(id, dto);
+    }
+
+    @Delete('device-models/:id')
+    @HttpCode(204)
+    @PlatformRoles(PlatformRole.ADMIN)
+    @ApiOperation({ summary: 'Видалити модель, яку не використовує жоден пристрій' })
+    @ApiResponse({ status: 204, description: 'Модель видалено' })
+    @ApiResponse({ status: 404, description: 'Модель не знайдено' })
+    @ApiResponse({ status: 409, description: 'Модель використовують пристрої — позначте її як непідтримувану' })
+    deleteModel(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
+        return this.catalog.deleteModel(id);
     }
 }
 

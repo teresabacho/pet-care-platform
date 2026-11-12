@@ -1,5 +1,24 @@
 import axios from 'axios'
-import { DeviceEventType, PlatformRole, UserRole, type AdminUserListItemDto, type DeviceEventDto } from '@pet-care/shared'
+import {
+  DeviceEventType,
+  DeviceProtocol,
+  DeviceType,
+  PlatformRole,
+  UserRole,
+  type AdminUserListItemDto,
+  type DeviceEventDto,
+} from '@pet-care/shared'
+
+/** Protocol = the "language" a device speaks when it sends data to our server. */
+export const PROTOCOL_LABELS: Record<DeviceProtocol, string> = {
+  [DeviceProtocol.TLT2H]: 'tlt2h — трекер Mictrack MT710',
+  [DeviceProtocol.OSMAND]: 'osmand — застосунок Traccar Client на телефоні',
+}
+
+export const TYPE_HINTS: Record<DeviceType, string> = {
+  [DeviceType.TRACKER]: 'GPS-трекер на нашийнику тварини; власник додає його за номером і кодом з коробки.',
+  [DeviceType.PHONE]: 'Телефон доглядальника із застосунком Traccar Client, який записує прогулянку.',
+}
 
 export const ROLE_LABELS: Record<PlatformRole, string> = {
   [PlatformRole.ADMIN]: 'Адміністратор',

@@ -11,7 +11,7 @@ const NAV = [
   { to: '/admin/map', label: 'Мої пристрої', icon: Map },
   { to: '/admin/others', label: 'Чужі пристрої', icon: Radio },
   { to: '/admin/events', label: 'Події', icon: Bell, badge: true },
-  { to: '/admin/catalog', label: 'Каталог', icon: Boxes },
+  { to: '/admin/catalog', label: 'Трекери для видачі', icon: Boxes },
   { to: '/admin/users', label: 'Користувачі', icon: Users, adminOnly: true },
 ]
 

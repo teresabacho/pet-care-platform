@@ -10,7 +10,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, IsNull, MoreThan, QueryFailedError, Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
-import { DeviceClaimCodeDto, DeviceCommandStatus, DeviceType } from '@pet-care/shared';
+import { DeviceClaimCodeDto, DeviceCommandStatus, DeviceProtocol, DeviceType } from '@pet-care/shared';
 import { Device } from '../entities/device.entity';
 import { DeviceModel } from '../entities/device-model.entity';
 import { DeviceClaimAttempt } from '../entities/device-claim-attempt.entity';
@@ -70,16 +70,65 @@ export class DeviceCatalogService {
         }
     }
 
-    async updateModel(id: string, patch: { name?: string; isActive?: boolean }): Promise<DeviceModel> {
+    /** Admin listing: every model with the number of devices that use it. */
+    async listModelsWithUsage(): Promise<Array<DeviceModel & { deviceCount: number }>> {
+        const [models, counts] = await Promise.all([
+            this.listModels(true),
+            this.devices
+                .createQueryBuilder('d')
+                .select('d.model_id', 'modelId')
+                .addSelect('COUNT(*)::int', 'n')
+                .where('d.model_id IS NOT NULL')
+                .groupBy('d.model_id')
+                .getRawMany<{ modelId: string; n: number }>(),
+        ]);
+        const countOf = new Map(counts.map((c) => [c.modelId, Number(c.n)]));
+        return models.map((m) => Object.assign(m, { deviceCount: countOf.get(m.id) ?? 0 }));
+    }
+
+    /**
+     * Name and "supported" can always change. Type and protocol only while no device uses the
+     * model: every device keeps its own type/protocol (the receiver matches by them), so changing
+     * them under existing devices would make the catalog lie.
+     */
+    async updateModel(
+        id: string,
+        patch: { name?: string; type?: DeviceType; protocol?: DeviceProtocol; isActive?: boolean },
+    ): Promise<DeviceModel> {
         const model = await this.models.findOne({ where: { id } });
         if (!model) throw new NotFoundException('Модель не знайдено');
+        const typeChanges = patch.type !== undefined && patch.type !== model.type;
+        const protocolChanges = patch.protocol !== undefined && patch.protocol !== model.protocol;
+        if (typeChanges || protocolChanges) {
+            const used = await this.devices.count({ where: { modelId: id } });
+            if (used > 0) {
+                throw new ConflictException(
+                    `Тип і протокол не можна змінити: модель уже використовують пристрої (${used}). Можна змінити лише назву або позначити модель як непідтримувану.`,
+                );
+            }
+        }
         if (patch.name !== undefined) model.name = patch.name;
+        if (patch.type !== undefined) model.type = patch.type;
+        if (patch.protocol !== undefined) model.protocol = patch.protocol;
         if (patch.isActive !== undefined) model.isActive = patch.isActive;
         try {
             return await this.models.save(model);
         } catch (err) {
             throw mapUnique(err, 'Модель з такою назвою вже є в каталозі');
         }
+    }
+
+    /** Delete only an unused model; a used one can be marked unsupported instead. */
+    async deleteModel(id: string): Promise<void> {
+        const model = await this.models.findOne({ where: { id } });
+        if (!model) throw new NotFoundException('Модель не знайдено');
+        const used = await this.devices.count({ where: { modelId: id } });
+        if (used > 0) {
+            throw new ConflictException(
+                `Модель не можна видалити: її використовують пристрої (${used}). Позначте її як непідтримувану — тоді нові пристрої цієї моделі не додаватимуться.`,
+            );
+        }
+        await this.models.delete(id);
     }
 
     async findModelByName(name: string): Promise<DeviceModel | null> {

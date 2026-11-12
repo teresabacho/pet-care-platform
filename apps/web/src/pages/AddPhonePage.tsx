@@ -1,46 +1,19 @@
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowLeft, Check, Copy, Loader2 } from 'lucide-react'
+import { ArrowLeft, Loader2 } from 'lucide-react'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { devicesService, type DeviceView } from '../services/devices.service'
 import { deviceErrorMessage } from '@/lib/device-labels'
-import { osmandServerUrl } from '@/lib/api-config'
+import PhoneSetupGuide from '@/components/devices/PhoneSetupGuide'
 
 /** A random identifier for Traccar Client: "pm" + 10 digits, easy to type on a phone keyboard. */
 function randomIdentifier(): string {
   const bytes = new Uint32Array(2)
   crypto.getRandomValues(bytes)
   return `pm${String(bytes[0]).padStart(10, '0').slice(0, 10)}`
-}
-
-function CopyValue({ value }: { value: string }) {
-  const [copied, setCopied] = useState(false)
-  return (
-    <div className="flex items-center gap-2 rounded-md bg-zinc-100 px-3 py-2">
-      <code className="min-w-0 flex-1 break-all text-sm">{value}</code>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        className="size-8 shrink-0"
-        aria-label="Скопіювати"
-        onClick={() => {
-          navigator.clipboard
-            ?.writeText(value)
-            .then(() => {
-              setCopied(true)
-              setTimeout(() => setCopied(false), 1500)
-            })
-            .catch(() => undefined)
-        }}
-      >
-        {copied ? <Check /> : <Copy />}
-      </Button>
-    </div>
-  )
 }
 
 /**
@@ -53,7 +26,6 @@ export default function AddPhonePage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [created, setCreated] = useState<DeviceView | null>(null)
-  const serverUrl = osmandServerUrl()
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -112,38 +84,14 @@ export default function AddPhonePage() {
           </Card>
         ) : (
           <Card className="p-4 text-sm text-green-800 bg-green-50">
-            Телефон «{created.name}» додано. Тепер налаштуйте застосунок за інструкцією нижче.{' '}
+            Телефон «{created.name}» додано. Тепер налаштуйте застосунок за інструкцією нижче — ідентифікатор уже вписано в крок 2.{' '}
             <Link to={`/devices/${created.id}`} className="font-medium underline">
               Відкрити телефон
             </Link>
           </Card>
         )}
 
-        <Card className="p-4 flex flex-col gap-3 text-sm">
-          <h2 className="font-semibold text-base">Як налаштувати Traccar Client</h2>
-          <ol className="flex list-decimal flex-col gap-3 pl-5">
-            <li>
-              Встановіть безкоштовний застосунок <b>Traccar Client</b> з App Store або Google Play.
-            </li>
-            <li>
-              Відкрийте його. У полі <b>Device identifier</b> впишіть:
-              <CopyValue value={created?.number ?? identifier} />
-            </li>
-            <li>
-              У полі <b>Server URL</b> впишіть:
-              <CopyValue value={serverUrl} />
-            </li>
-            <li>
-              <b>Location accuracy</b>: High (висока), <b>Frequency</b>: 10 секунд.
-            </li>
-            <li>
-              Дозвольте застосунку доступ до геолокації <b>«Завжди»</b>, інакше точки зупиняться, коли екран вимкнено.
-            </li>
-            <li>
-              Перед прогулянкою увімкніть перемикач <b>Service status</b>, після — вимкніть.
-            </li>
-          </ol>
-        </Card>
+        <PhoneSetupGuide identifier={created?.number ?? (identifier.trim() || null)} />
       </div>
     </div>
   )

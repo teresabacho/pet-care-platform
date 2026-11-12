@@ -91,6 +91,11 @@ export default function DevicesPage() {
           <div>
             <h1 className="text-2xl font-semibold">Пристрої</h1>
             <p className="text-sm text-muted-foreground">GPS-трекери ваших тварин і телефони для прогулянок.</p>
+            {isCaretaker && (
+              <Link to="/devices/phone-guide" className="text-sm font-medium underline">
+                Як налаштувати телефон для прогулянок
+              </Link>
+            )}
           </div>
           <div className="flex flex-wrap gap-2">
             <Button asChild>

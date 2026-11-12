@@ -8,6 +8,7 @@ import {
     DeviceProtocol,
     DeviceType,
     TransferDeviceRequest,
+    UpdateDeviceModelRequest,
 } from '@pet-care/shared';
 import { MAX_SUPPORT_GRANT_HOURS } from '../access/device-support.service';
 import { TRACK_MAX_POINTS_LIMIT } from '../access/device-track.service';
@@ -59,13 +60,23 @@ export class CreateDeviceModelDto implements CreateDeviceModelRequest {
     protocol: DeviceProtocol;
 }
 
-export class UpdateDeviceModelDto {
+export class UpdateDeviceModelDto implements UpdateDeviceModelRequest {
     @ApiPropertyOptional({ example: 'Mictrack MT710' })
     @IsOptional()
     @IsString()
     @Length(1, 100)
     @Transform(trim)
     name?: string;
+
+    @ApiPropertyOptional({ enum: DeviceType, description: 'Лише поки модель не використовує жоден пристрій' })
+    @IsOptional()
+    @IsEnum(DeviceType)
+    type?: DeviceType;
+
+    @ApiPropertyOptional({ enum: DeviceProtocol, description: 'Лише поки модель не використовує жоден пристрій' })
+    @IsOptional()
+    @IsEnum(DeviceProtocol)
+    protocol?: DeviceProtocol;
 
     @ApiPropertyOptional({ description: 'false — модель більше не підтримується (нові пристрої не додаються)' })
     @IsOptional()
