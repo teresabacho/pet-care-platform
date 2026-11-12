@@ -52,8 +52,8 @@ export class DevicePositionsListener {
             // Rows buffered by the device before "Start walk" belong to no walk.
             const inWalk = points.filter((p) => p.fixTime.getTime() >= walk.segmentStartedAt.getTime());
             if (inWalk.length === 0) continue;
-            // A tracker on the pet beats the caretaker's phone (see mayFeed).
-            if (!(await this.feed.claim(walk.sessionId, source))) continue;
+            // Tracker and phone both feed the walk (separate lines); this only turns off browser points.
+            await this.feed.mark(walk.sessionId, source);
 
             for (const p of inWalk) {
                 await this.gateway.publishPoint({

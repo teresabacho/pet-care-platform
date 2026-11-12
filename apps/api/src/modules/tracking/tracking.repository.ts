@@ -4,7 +4,7 @@ import { DataSource, Repository } from 'typeorm';
 import { TrackingSession } from './entities/tracking-session.entity';
 import { WalkSegment } from './entities/walk-segment.entity';
 import { TrackPoint } from './entities/track-point.entity';
-import { TrackingSessionStatus, WalkSegmentStatus } from '@pet-care/shared';
+import { pickMainSource, TrackingSessionStatus, TrackPointSource, WalkSegmentStatus } from '@pet-care/shared';
 
 // A GPS point as it sits in the Redis buffer (timestamp as ISO string).
 // `id` is assigned when buffered and becomes the track_points primary key,
@@ -18,6 +18,14 @@ export interface BufferedPoint {
     altitude: number | null;
     speed: number | null;
     timestamp: string;
+    source: TrackPointSource;
+}
+
+/** Walk length per source; `distanceMeters` is the main source's line. */
+export interface SegmentDistances {
+    distanceMeters: number | null;
+    mainSource: TrackPointSource | null;
+    distanceBySource: Partial<Record<TrackPointSource, number>>;
 }
 
 export type TrackPointInsert = Omit<BufferedPoint, 'timestamp'> & { timestamp: Date };
@@ -76,11 +84,13 @@ export class TrackingRepository {
         await this.sessionRepo.update(id, { status, ...(endedAt && { endedAt }) });
     }
 
-    async completeSegment(id: string, distanceMeters: number | null): Promise<void> {
+    async completeSegment(id: string, d: SegmentDistances): Promise<void> {
         await this.segmentRepo.update(id, {
             status: WalkSegmentStatus.COMPLETED,
             endedAt: new Date(),
-            distanceMeters,
+            distanceMeters: d.distanceMeters,
+            mainSource: d.mainSource,
+            distanceBySource: d.distanceBySource,
         });
     }
 
@@ -90,19 +100,19 @@ export class TrackingRepository {
         if (points.length === 0) return;
 
         const values = points.map((_, i) => {
-            const b = i * 8;
+            const b = i * 9;
             return `($${b + 1}::uuid, $${b + 2}::uuid, $${b + 3}::uuid, $${b + 4}::float8, $${b + 5}::float8, `
-                + `$${b + 6}::float8, $${b + 7}::float8, $${b + 8}::timestamptz, `
+                + `$${b + 6}::float8, $${b + 7}::float8, $${b + 8}::timestamptz, $${b + 9}::varchar, `
                 + `ST_SetSRID(ST_MakePoint($${b + 5}::float8, $${b + 4}::float8), 4326))`;
         }).join(', ');
 
         const params = points.flatMap(p => [
             p.id, p.sessionId, p.walkSegmentId, p.lat, p.lng,
-            p.altitude, p.speed, p.timestamp,
+            p.altitude, p.speed, p.timestamp, p.source,
         ]);
 
         await this.dataSource.query(
-            `INSERT INTO track_points (id, session_id, walk_segment_id, latitude, longitude, altitude, speed, timestamp, geom)
+            `INSERT INTO track_points (id, session_id, walk_segment_id, latitude, longitude, altitude, speed, timestamp, source, geom)
              VALUES ${values}
              ON CONFLICT (id) DO NOTHING`,
             params,
@@ -117,15 +127,30 @@ export class TrackingRepository {
         return this.pointRepo.find({ where, order: { timestamp: 'ASC' } });
     }
 
-    // Compute walk distance via PostGIS — called when completing a segment
-    async computeSegmentDistance(segmentId: string): Promise<number> {
-        const result = await this.dataSource.query<[{ distance: string }]>(
-            `SELECT ST_Length(ST_MakeLine(geom ORDER BY timestamp)::geography) AS distance
+    // Walk length per source via PostGIS — called when completing a segment.
+    // Each source is its own line: mixing tracker and phone points into one line would zigzag
+    // between the two devices and inflate the length.
+    async computeSegmentDistances(segmentId: string): Promise<SegmentDistances> {
+        const rows = await this.dataSource.query<Array<{ source: TrackPointSource; points: string; distance: string | null }>>(
+            `SELECT source, COUNT(*) AS points,
+                    ST_Length(ST_MakeLine(geom ORDER BY timestamp)::geography) AS distance
              FROM track_points
-             WHERE walk_segment_id = $1`,
+             WHERE walk_segment_id = $1
+             GROUP BY source`,
             [segmentId],
         );
-        return parseFloat(result[0]?.distance ?? '0');
+        const counts: Partial<Record<TrackPointSource, number>> = {};
+        const distanceBySource: Partial<Record<TrackPointSource, number>> = {};
+        for (const r of rows) {
+            counts[r.source] = Number(r.points);
+            distanceBySource[r.source] = parseFloat(r.distance ?? '0');
+        }
+        const mainSource = pickMainSource(counts);
+        return {
+            mainSource,
+            distanceBySource,
+            distanceMeters: mainSource ? distanceBySource[mainSource] ?? 0 : 0,
+        };
     }
 
     // Find all open (ACTIVE) segments — used in completeSession to close forgotten ones

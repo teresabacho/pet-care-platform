@@ -1,9 +1,8 @@
-import { DeviceType } from '@pet-care/shared';
+import { DeviceType, pickMainSource, TrackPointSource } from '@pet-care/shared';
 import {
     chooseWalkTargets,
     FeedingDevice,
     KNOTS_TO_MS,
-    mayFeed,
     sourceOf,
     trackPointIdFor,
     WalkCandidate,
@@ -12,6 +11,8 @@ import { DevicePositionsListener } from './device-positions.listener';
 import { DevicePoint, DeviceWalkResolver, ResolvableDevice } from './device-walk.resolver';
 import { DeviceFeedService } from './device-feed.service';
 import { LivePointInput, TrackingGateway } from '../tracking.gateway';
+
+const { TRACKER, PHONE, BROWSER } = TrackPointSource;
 
 const walk = (segmentId: string, startedAt: string, sessionId = `s-${segmentId}`): WalkCandidate => ({
     bookingId: `b-${segmentId}`,
@@ -53,26 +54,25 @@ describe('chooseWalkTargets', () => {
     });
 });
 
-describe('mayFeed (TRACKER > PHONE > BROWSER)', () => {
+describe('pickMainSource (tracker > phone > browser)', () => {
     it.each([
-        ['TRACKER', null, true],
-        ['TRACKER', 'PHONE', true],
-        ['TRACKER', 'TRACKER', true],
-        ['PHONE', null, true],
-        ['PHONE', 'PHONE', true],
-        ['PHONE', 'TRACKER', false],
-        ['BROWSER', null, true],
-        ['BROWSER', 'PHONE', false],
-        ['BROWSER', 'TRACKER', false],
-    ] as const)('%s while %s feeds → %s', (source, current, expected) => {
-        expect(mayFeed(source, current)).toBe(expected);
+        [{ TRACKER: 10, PHONE: 12 }, TRACKER],
+        [{ PHONE: 12, BROWSER: 30 }, PHONE],
+        [{ BROWSER: 3 }, BROWSER],
+        // A single tracker point is no line yet: the phone line counts.
+        [{ TRACKER: 1, PHONE: 5 }, PHONE],
+        // No line anywhere: the best source that has a point.
+        [{ TRACKER: 1, PHONE: 1 }, TRACKER],
+        [{}, null],
+    ] as const)('%j → %s', (counts, expected) => {
+        expect(pickMainSource(counts)).toBe(expected);
     });
 });
 
 describe('helpers', () => {
     it('sourceOf maps device types', () => {
-        expect(sourceOf(DeviceType.TRACKER)).toBe('TRACKER');
-        expect(sourceOf(DeviceType.PHONE)).toBe('PHONE');
+        expect(sourceOf(DeviceType.TRACKER)).toBe(TRACKER);
+        expect(sourceOf(DeviceType.PHONE)).toBe(PHONE);
     });
 
     it('trackPointIdFor is a stable UUID per (row, session)', () => {
@@ -89,7 +89,6 @@ describe('helpers', () => {
 });
 
 describe('DevicePositionsListener', () => {
-    const device: ResolvableDevice = { id: 'dev-1', ...tracker };
     const walkStart = '2026-11-12T10:00:00Z';
     const target = walk('seg', walkStart, 'sess');
     const point = (id: string, iso: string): DevicePoint => ({
@@ -101,14 +100,14 @@ describe('DevicePositionsListener', () => {
         speedKnots: 2,
     });
 
-    function setup(opts: { targets?: WalkCandidate[]; claim?: boolean; points?: DevicePoint[] } = {}) {
+    function setup(device: ResolvableDevice, opts: { targets?: WalkCandidate[]; points?: DevicePoint[] } = {}) {
         const published: LivePointInput[] = [];
         const resolver = {
             findDevice: jest.fn().mockResolvedValue(device),
             resolve: jest.fn().mockResolvedValue(opts.targets ?? [target]),
             latestPositions: jest.fn().mockResolvedValue(opts.points ?? []),
         };
-        const feed = { claim: jest.fn().mockResolvedValue(opts.claim ?? true) };
+        const feed = { mark: jest.fn().mockResolvedValue(undefined) };
         const gateway = { publishPoint: jest.fn(async (p: LivePointInput) => void published.push(p)) };
         const listener = new DevicePositionsListener(
             resolver as unknown as DeviceWalkResolver,
@@ -118,39 +117,45 @@ describe('DevicePositionsListener', () => {
         return { listener, resolver, feed, gateway, published };
     }
 
-    it('publishes fixes taken during the walk to its segment, with a stable id and m/s speed', async () => {
-        const { listener, published, feed } = setup({
-            points: [point('early', '2026-11-12T09:59:00Z'), point('p1', '2026-11-12T10:00:30Z')],
-        });
+    it('publishes fixes taken during the walk to its segment, with a stable id, m/s speed and source', async () => {
+        const { listener, published, feed } = setup(
+            { id: 'dev-1', ...tracker },
+            { points: [point('early', '2026-11-12T09:59:00Z'), point('p1', '2026-11-12T10:00:30Z')] },
+        );
         expect(await listener.handle({ deviceId: 'dev-1', inserted: 2 })).toBe(1);
-        expect(feed.claim).toHaveBeenCalledWith('sess', 'TRACKER');
+        expect(feed.mark).toHaveBeenCalledWith('sess', TRACKER);
         expect(published).toEqual([
             expect.objectContaining({
                 id: trackPointIdFor('p1', 'sess'),
                 sessionId: 'sess',
                 walkSegmentId: 'seg',
                 timestamp: '2026-11-12T10:00:30.000Z',
-                source: 'TRACKER',
+                source: TRACKER,
                 speed: 2 * KNOTS_TO_MS,
             }),
         ]);
     });
 
+    it('a phone feeds the walk too, as its own source (no priority between devices)', async () => {
+        const { listener, published, feed } = setup(
+            { id: 'phone-1', ...phone },
+            { points: [point('p2', '2026-11-12T10:01:00Z')] },
+        );
+        expect(await listener.handle({ deviceId: 'phone-1', inserted: 1 })).toBe(1);
+        expect(feed.mark).toHaveBeenCalledWith('sess', PHONE);
+        expect(published[0]).toMatchObject({ source: PHONE, walkSegmentId: 'seg' });
+    });
+
     it('does nothing outside a walk', async () => {
-        const { listener, resolver, gateway } = setup({ targets: [] });
+        const { listener, resolver, gateway, feed } = setup({ id: 'dev-1', ...tracker }, { targets: [] });
         expect(await listener.handle({ deviceId: 'dev-1', inserted: 3 })).toBe(0);
         expect(resolver.latestPositions).not.toHaveBeenCalled();
         expect(gateway.publishPoint).not.toHaveBeenCalled();
-    });
-
-    it('a phone yields to the tracker that feeds the session', async () => {
-        const { listener, gateway } = setup({ claim: false, points: [point('p1', '2026-11-12T10:01:00Z')] });
-        expect(await listener.handle({ deviceId: 'dev-1', inserted: 1 })).toBe(0);
-        expect(gateway.publishPoint).not.toHaveBeenCalled();
+        expect(feed.mark).not.toHaveBeenCalled();
     });
 
     it('errors never escape the event handler', async () => {
-        const { listener, resolver } = setup();
+        const { listener, resolver } = setup({ id: 'dev-1', ...tracker });
         resolver.resolve.mockRejectedValue(new Error('db down'));
         await expect(listener.onPositionsReceived({ deviceId: 'dev-1', inserted: 1 })).resolves.toBeUndefined();
     });

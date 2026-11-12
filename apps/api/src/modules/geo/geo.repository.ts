@@ -1,3 +1,4 @@
+import { TrackPointSource } from '@pet-care/shared';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
@@ -50,18 +51,27 @@ export class GeoRepository {
         return result[0]?.inside ?? true;
     }
 
-    // Walk route distance using PostGIS
-    async getWalkDistance(segmentId: string): Promise<number> {
+    // Points per source of a walk — input for pickMainSource (tracker > phone > browser).
+    async countPointsBySource(segmentId: string): Promise<Partial<Record<TrackPointSource, number>>> {
+        const rows = await this.dataSource.query<Array<{ source: TrackPointSource; n: string }>>(
+            `SELECT source, COUNT(*) AS n FROM track_points WHERE walk_segment_id = $1 GROUP BY source`,
+            [segmentId],
+        );
+        return Object.fromEntries(rows.map((r) => [r.source, Number(r.n)]));
+    }
+
+    // Walk route distance using PostGIS. `source` = one device's line (null = all points).
+    async getWalkDistance(segmentId: string, source: TrackPointSource | null = null): Promise<number> {
         const result = await this.dataSource.query<[{ distance: string }]>(
             `SELECT ST_Length(ST_MakeLine(geom ORDER BY timestamp)::geography) AS distance
-             FROM track_points WHERE walk_segment_id = $1`,
-            [segmentId],
+             FROM track_points WHERE walk_segment_id = $1 AND ($2::varchar IS NULL OR source = $2)`,
+            [segmentId, source],
         );
         return parseFloat(result[0]?.distance ?? '0');
     }
 
-    // Walk stats: distance, duration, avg/max speed, point count
-    async getWalkStats(segmentId: string): Promise<{
+    // Walk stats: distance, duration, avg/max speed, point count — of one source's line
+    async getWalkStats(segmentId: string, source: TrackPointSource | null = null): Promise<{
         distanceMeters: number;
         durationSeconds: number;
         avgSpeedMs: number;
@@ -82,8 +92,8 @@ export class GeoRepository {
                 MAX(speed) AS max_speed,
                 COUNT(*) AS point_count
              FROM track_points
-             WHERE walk_segment_id = $1`,
-            [segmentId],
+             WHERE walk_segment_id = $1 AND ($2::varchar IS NULL OR source = $2)`,
+            [segmentId, source],
         );
         const row = result[0];
         return {
@@ -96,22 +106,26 @@ export class GeoRepository {
     }
 
     // Route as GeoJSON for Leaflet rendering
-    async getRouteGeoJSON(segmentId: string): Promise<unknown> {
+    async getRouteGeoJSON(segmentId: string, source: TrackPointSource | null = null): Promise<unknown> {
         const result = await this.dataSource.query<[{ geojson: string }]>(
             `SELECT ST_AsGeoJSON(ST_MakeLine(geom ORDER BY timestamp)) AS geojson
-             FROM track_points WHERE walk_segment_id = $1`,
-            [segmentId],
+             FROM track_points WHERE walk_segment_id = $1 AND ($2::varchar IS NULL OR source = $2)`,
+            [segmentId, source],
         );
         return JSON.parse(result[0]?.geojson ?? 'null');
     }
 
     // Maximum distance any GPS point deviated from the geofence center
-    async getMaxDeviation(segmentId: string, geofenceId: string): Promise<number> {
+    async getMaxDeviation(
+        segmentId: string,
+        geofenceId: string,
+        source: TrackPointSource | null = null,
+    ): Promise<number> {
         const result = await this.dataSource.query<[{ max_deviation: string }]>(
             `SELECT MAX(ST_Distance(tp.geom::geography, gf.geom::geography)) AS max_deviation
              FROM track_points tp, geofences gf
-             WHERE tp.walk_segment_id = $1 AND gf.id = $2`,
-            [segmentId, geofenceId],
+             WHERE tp.walk_segment_id = $1 AND gf.id = $2 AND ($3::varchar IS NULL OR tp.source = $3)`,
+            [segmentId, geofenceId, source],
         );
         return parseFloat(result[0]?.max_deviation ?? '0');
     }

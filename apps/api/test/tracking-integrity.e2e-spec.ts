@@ -3,7 +3,7 @@ import { DataSource } from 'typeorm';
 import Redis from 'ioredis';
 import * as request from 'supertest';
 import { io, Socket } from 'socket.io-client';
-import { BookingStatus } from '@pet-care/shared';
+import { BookingStatus, TrackPointSource } from '@pet-care/shared';
 import { PointBufferService, bufferKey, flushingKey } from '../src/modules/tracking/point-buffer.service';
 import { TrackingRepository } from '../src/modules/tracking/tracking.repository';
 import { TrackingService } from '../src/modules/tracking/tracking.service';
@@ -45,6 +45,7 @@ describe('Tracking integrity: buffer, access, WebSocket (e2e)', () => {
         return {
             sessionId, walkSegmentId, lat, lng: 30.52,
             altitude: null, speed: null, timestamp: new Date(Date.UTC(2030, 0, 1) + i * 1000).toISOString(),
+            source: TrackPointSource.BROWSER,
         };
     }
 
@@ -208,7 +209,7 @@ describe('Tracking integrity: buffer, access, WebSocket (e2e)', () => {
             const { sessionId } = await newSession();
             const segmentId = await startWalk(sessionId);
             const hoursAgo = (h: number) => new Date(Date.now() - h * 3600_000);
-            const base = { sessionId, lat: 50, lng: 30, altitude: null, speed: null };
+            const base = { sessionId, lat: 50, lng: 30, altitude: null, speed: null, source: TrackPointSource.BROWSER };
             const ids = {
                 oldBackground: '10000000-0000-4000-8000-000000000001',
                 recentBackground: '10000000-0000-4000-8000-000000000002',

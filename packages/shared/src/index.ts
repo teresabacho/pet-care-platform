@@ -107,6 +107,38 @@ export enum WalkSegmentStatus {
     COMPLETED = 'COMPLETED',
 }
 
+// Where a TrackPoint came from. A walk may have several sources at once (pet's tracker and
+// caretaker's phone); each is stored and drawn as its own line.
+// BROWSER = `tracking:send-point` over WebSocket (GPS emulator CLI, in-app emulator).
+export enum TrackPointSource {
+    TRACKER = 'TRACKER',
+    PHONE = 'PHONE',
+    BROWSER = 'BROWSER',
+}
+
+// Order in which a source becomes the walk's "main" one (distance, stats, route).
+export const TRACK_SOURCE_PRIORITY: readonly TrackPointSource[] = [
+    TrackPointSource.TRACKER,
+    TrackPointSource.PHONE,
+    TrackPointSource.BROWSER,
+];
+
+// A line needs two points to have a length.
+export const MIN_POINTS_FOR_MAIN_SOURCE = 2;
+
+/**
+ * Main source of a walk: the tracker if it has a line (it is on the pet), else the
+ * caretaker's phone, else the browser/emulator. If no source has two points, the first one
+ * that has any point. null = no points at all. Used by the API (distance) and the web page.
+ */
+export function pickMainSource(
+    pointCounts: Partial<Record<TrackPointSource, number>>,
+): TrackPointSource | null {
+    const withLine = TRACK_SOURCE_PRIORITY.find((s) => (pointCounts[s] ?? 0) >= MIN_POINTS_FOR_MAIN_SOURCE);
+    if (withLine) return withLine;
+    return TRACK_SOURCE_PRIORITY.find((s) => (pointCounts[s] ?? 0) > 0) ?? null;
+}
+
 // Типи повідомлень у чаті. TEXT — звичайне текстове повідомлення.
 // MEDIA — повідомлення з вкладеннями (зображення/відео/документи), text є caption-ом (опціонально).
 export enum MessageType {

@@ -1,6 +1,7 @@
 import { Column, Entity, JoinColumn, ManyToOne, PrimaryGeneratedColumn } from 'typeorm';
 import { TrackingSession } from './tracking-session.entity';
 import { WalkSegment } from './walk-segment.entity';
+import { TrackPointSource } from '@pet-care/shared';
 
 @Entity('track_points')
 export class TrackPoint {
@@ -37,6 +38,11 @@ export class TrackPoint {
 
     @Column({ type: 'timestamptz' })
     timestamp: Date;
+
+    // Which device drew this point. One walk can have a tracker line and a phone line at once.
+    // Rows written before sources existed came from the emulator / browser.
+    @Column({ type: 'varchar', length: 16, default: TrackPointSource.BROWSER })
+    source: TrackPointSource;
 
     // PostGIS Point geometry — inserted via raw SQL ST_SetSRID(ST_MakePoint(lng, lat), 4326)
     // Note: longitude FIRST in ST_MakePoint per PostGIS convention

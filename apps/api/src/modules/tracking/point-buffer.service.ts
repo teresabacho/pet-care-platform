@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import Redis from 'ioredis';
+import { TrackPointSource } from '@pet-care/shared';
 import { InjectRedis } from '../../common/decorators/inject-redis.decorator';
 import { BufferedPoint, TrackingRepository, TrackPointInsert } from './tracking.repository';
 
@@ -79,8 +80,9 @@ export class PointBufferService implements OnModuleInit {
     }
 
     // `id` may be given by the caller (device points use a stable id, so a repeat is dropped on INSERT).
-    async push(point: Omit<BufferedPoint, 'id'> & { id?: string }): Promise<void> {
-        const entry: BufferedPoint = { ...point, id: point.id ?? randomUUID() };
+    // `source` defaults to BROWSER (the WebSocket / emulator path).
+    async push(point: Omit<BufferedPoint, 'id' | 'source'> & { id?: string; source?: TrackPointSource }): Promise<void> {
+        const entry: BufferedPoint = { ...point, id: point.id ?? randomUUID(), source: point.source ?? TrackPointSource.BROWSER };
         await this.redis
             .multi()
             .rpush(bufferKey(point.sessionId), JSON.stringify(entry))
@@ -154,9 +156,15 @@ export class PointBufferService implements OnModuleInit {
     }
 
     private parse(raw: string): TrackPointInsert {
-        const p = JSON.parse(raw) as Omit<BufferedPoint, 'id'> & { id?: string };
+        const p = JSON.parse(raw) as Omit<BufferedPoint, 'id' | 'source'> & { id?: string; source?: TrackPointSource };
         // Entries buffered before ids existed get one now. A retry of such a batch could
         // duplicate them, but this only affects data written by the old code version.
-        return { ...p, id: p.id ?? randomUUID(), timestamp: new Date(p.timestamp) };
+        // Entries buffered before sources existed came from the browser / emulator.
+        return {
+            ...p,
+            id: p.id ?? randomUUID(),
+            source: p.source ?? TrackPointSource.BROWSER,
+            timestamp: new Date(p.timestamp),
+        };
     }
 }
