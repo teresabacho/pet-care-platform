@@ -1,4 +1,5 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { isMemberAccount } from '../auth/account';
 import { UsersRepository } from './users.repository';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { CreateCaretakerProfileDto } from './dto/create-caretaker-profile.dto';
@@ -14,7 +15,8 @@ export class UsersService {
 
     async getPublicProfile(id: string, viewerId?: string) {
         const user = await this.usersRepository.findUserById(id);
-        if (!user) {
+        // Staff accounts ([L]) have no public profile.
+        if (!user || !isMemberAccount(user)) {
             throw new NotFoundException('Користувача не знайдено');
         }
 

@@ -25,10 +25,12 @@ export class User {
     @Exclude()
     refreshTokenHash: string;
 
-    @Column({ type: 'enum', enum: UserRole, default: UserRole.OWNER })
-    role: UserRole;
+    // Member role (sign-up). NULL = a platform staff account ([L]): no pets, bookings or services.
+    @Column({ type: 'enum', enum: UserRole, default: UserRole.OWNER, nullable: true })
+    role: UserRole | null;
 
-    // Platform staff role (ADMIN / SUPPORT). NULL for everyone else. Set only via the devices CLI.
+    // Platform staff role (ADMIN / SUPPORT) of a staff account (role IS NULL), see account.ts.
+    // Set only by an invite from the admin CLI. On a member account it is ignored (legacy rows).
     @Column({ name: 'platform_role', type: 'enum', enum: PlatformRole, nullable: true })
     platformRole: PlatformRole | null;
 

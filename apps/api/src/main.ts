@@ -9,6 +9,8 @@ async function bootstrap() {
   app.enableCors({
     origin: process.env.FRONTEND_URL ?? 'http://localhost:5173',
     credentials: true,
+    // The admin panel reads the CSV file name of an export ([L]).
+    exposedHeaders: ['Content-Disposition'],
   });
 
   app.useGlobalPipes(new ValidationPipe({

@@ -19,6 +19,7 @@
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
     "test:e2e": "NODE_OPTIONS=--experimental-vm-modules jest --config ./test/jest-e2e.json --runInBand",
     "devices": "ts-node -r tsconfig-paths/register src/scripts/devices-cli.ts",
+    "admin": "ts-node -r tsconfig-paths/register src/scripts/admin-cli.ts",
     "seed:caretakers": "ts-node -r tsconfig-paths/register src/scripts/seed-caretakers.ts",
     "backfill:booking-locations": "ts-node -r tsconfig-paths/register src/scripts/backfill-booking-locations.ts"
   },

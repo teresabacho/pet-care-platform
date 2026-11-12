@@ -4,7 +4,9 @@ import { Test } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
 import * as request from 'supertest';
 import { AppModule } from '../../src/app.module';
-import { BookingStatus, DogSize, PetAgeGroup, PriceUnit, ServiceType } from '@pet-care/shared';
+import { BookingStatus, DeviceProtocol, DeviceType, DogSize, PetAgeGroup, PlatformRole, PriceUnit, ServiceType } from '@pet-care/shared';
+import { StaffAccountsService } from '../../src/modules/admin/staff-accounts.service';
+import { DevicesService } from '../../src/modules/devices/devices.service';
 
 export interface TestUser {
     id: string;
@@ -101,13 +103,51 @@ export async function createTrackingFixture(app: INestApplication, prefix: strin
     };
 }
 
-/** Platform staff role straight in the DB (the API has no way to set it — only the devices CLI). */
+/**
+ * Legacy rows: a member account that still carries a platform role (the old `devices promote`).
+ * Since [L] such a role is ignored everywhere; tests use it to prove that.
+ */
 export async function setPlatformRole(
     dataSource: DataSource,
     userId: string,
     role: 'ADMIN' | 'SUPPORT' | null,
 ): Promise<void> {
     await dataSource.query('UPDATE users SET platform_role = $2 WHERE id = $1', [userId, role]);
+}
+
+export const STAFF_TEST_PASSWORD = 'staff-password-123';
+
+/**
+ * A real staff account ([L]): invite through the same service the admin CLI uses, then accept
+ * the link over HTTP like the invite page does. Returns a staff token.
+ */
+export async function createStaffUser(app: INestApplication, role: PlatformRole, prefix: string): Promise<TestUser> {
+    const email = `test-${prefix}-staff-${Date.now()}-${Math.floor(Math.random() * 1e6)}@test.com`;
+    const invite = await app.get(StaffAccountsService).invite(email, role, 'http://localhost:5173');
+    const token = invite.link.split('/').pop() as string;
+    const res = await request(app.getHttpServer())
+        .post(`/admin/invites/${token}/accept`)
+        .send({ password: STAFF_TEST_PASSWORD })
+        .expect(201);
+    const me = await request(app.getHttpServer())
+        .get('/admin/auth/me')
+        .set('Authorization', `Bearer ${res.body.access_token}`)
+        .expect(200);
+    return { id: me.body.id as string, token: res.body.access_token as string, email };
+}
+
+/** Owner's tracker registered directly (the CLI `devices add` path); members claim trackers by code. */
+export async function registerTracker(
+    app: INestApplication,
+    ownerId: string,
+    externalId: string,
+    petId: string | undefined,
+    name = `tracker-${externalId}`,
+): Promise<string> {
+    const device = await app
+        .get(DevicesService)
+        .create(ownerId, { type: DeviceType.TRACKER, protocol: DeviceProtocol.TLT2H, name, externalId, petId }, { allowTracker: true });
+    return device.id;
 }
 
 let dayOffset = 0;

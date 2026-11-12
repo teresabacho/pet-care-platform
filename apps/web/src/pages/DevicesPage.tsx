@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ChevronRight, Loader2, Plus, Shield, Smartphone, Radio } from 'lucide-react'
-import { DeviceType, PlatformRole, UserRole, type DeviceStatusDto } from '@pet-care/shared'
+import { ChevronRight, Loader2, Plus, Smartphone, Radio } from 'lucide-react'
+import { DeviceType, UserRole, type DeviceStatusDto } from '@pet-care/shared'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import DeviceStatusBadges from '@/components/devices/DeviceStatusBadges'
@@ -47,7 +47,7 @@ export default function DevicesPage() {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    // Fresh profile: platformRole may have been set on the server after the last sign-in.
+    // Fresh profile: the caretaker profile may have been created after the last sign-in.
     authService.getMe().then(setUser).catch(() => undefined)
   }, [setUser])
 
@@ -82,7 +82,6 @@ export default function DevicesPage() {
     }
   }, [])
 
-  const isStaff = user?.platformRole === PlatformRole.ADMIN || user?.platformRole === PlatformRole.SUPPORT
   const isCaretaker = user?.role === UserRole.CARETAKER || !!user?.caretakerProfile
 
   return (
@@ -109,15 +108,6 @@ export default function DevicesPage() {
           </div>
         </div>
 
-        {isStaff && (
-          <Link
-            to="/admin/devices"
-            className="flex items-center gap-2 rounded-lg border border-zinc-200 bg-white px-4 py-3 text-sm font-medium hover:border-zinc-400"
-          >
-            <Shield className="size-4" /> Адміністрування пристроїв
-            <ChevronRight className="size-4 ml-auto text-zinc-400" />
-          </Link>
-        )}
 
         {error && <p className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
 

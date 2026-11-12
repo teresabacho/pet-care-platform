@@ -4,15 +4,11 @@ import {
   DeviceProtocol,
   DeviceType,
   type ClaimDeviceRequest,
-  type CreateDeviceModelRequest,
-  type CreateFreeDeviceRequest,
   type DeviceAccessLogEntryDto,
-  type DeviceClaimCodeDto,
   type DeviceCommandDto,
   type DeviceCommandType,
   type DeviceDto,
   type DeviceLastPositionDto,
-  type DeviceModelDto,
   type DeviceStatusDto,
   type DeviceSupportGrantDto,
   type DeviceTrackDto,
@@ -90,8 +86,6 @@ export function acceptsCommands(protocol: DeviceProtocol): boolean {
   return protocol === DeviceProtocol.TLT2H
 }
 
-/** Admin list returns raw device rows (full number, userId). */
-export type AdminDeviceRow = DeviceDto
 
 export const devicesService = {
   async listMine(): Promise<DeviceView[]> {
@@ -171,33 +165,6 @@ export const devicesService = {
 
   async getAccessLog(id: string): Promise<DeviceAccessLogEntryDto[]> {
     const { data } = await apiClient.get<DeviceAccessLogEntryDto[]>(`/devices/${id}/access-log`)
-    return data
-  },
-
-  // ── Platform staff ─────────────────────────────────────────────────────
-
-  async adminListDevices(): Promise<AdminDeviceRow[]> {
-    const { data } = await apiClient.get<AdminDeviceRow[]>('/admin/devices')
-    return data
-  },
-
-  async adminListModels(): Promise<DeviceModelDto[]> {
-    const { data } = await apiClient.get<DeviceModelDto[]>('/admin/device-models')
-    return data
-  },
-
-  async adminCreateModel(body: CreateDeviceModelRequest): Promise<DeviceModelDto> {
-    const { data } = await apiClient.post<DeviceModelDto>('/admin/device-models', body)
-    return data
-  },
-
-  async adminCreateFreeDevice(body: CreateFreeDeviceRequest): Promise<DeviceClaimCodeDto> {
-    const { data } = await apiClient.post<DeviceClaimCodeDto>('/admin/devices', body)
-    return { deviceId: data.deviceId, claimCode: data.claimCode }
-  },
-
-  async adminNewClaimCode(id: string): Promise<DeviceClaimCodeDto> {
-    const { data } = await apiClient.post<DeviceClaimCodeDto>(`/admin/devices/${id}/claim-code`)
     return data
   },
 }

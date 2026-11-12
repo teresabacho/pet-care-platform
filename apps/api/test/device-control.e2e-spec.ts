@@ -2,7 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import * as request from 'supertest';
 import { connect, Socket } from 'net';
-import { DeviceCommandStatus, DeviceCommandType, DeviceProtocol, DeviceType } from '@pet-care/shared';
+import { DeviceCommandStatus, DeviceCommandType, DeviceProtocol, DeviceType, PlatformRole } from '@pet-care/shared';
 import { ReceiverServer } from '../src/modules/devices/receiver/receiver.server';
 import { Tlt2hAdapter } from '../src/modules/devices/receiver/tlt2h.adapter';
 import { DeviceImportService } from '../src/modules/devices/import/device-import.service';
@@ -10,8 +10,11 @@ import { receiverExportSql } from '../src/modules/devices/import/vps-export';
 import {
     cleanupTrackingFixture,
     createE2eApp,
+    createStaffUser,
     createTrackingFixture,
+    registerTracker,
     setPlatformRole,
+    TestUser,
     TrackingFixture,
 } from './utils/tracking-fixture';
 
@@ -70,6 +73,7 @@ describe('Device control: commands, status, last position (e2e)', () => {
     let fx: TrackingFixture;
     let port: number;
     let trackerId: string;
+    let admin: TestUser;
     let externalId: string;
     const mt710 = new Mt710Simulator();
 
@@ -80,25 +84,14 @@ describe('Device control: commands, status, last position (e2e)', () => {
         // The receiver never binds its real ports in e2e; run the MT710 adapter on an ephemeral port.
         port = await app.get(ReceiverServer).start(new Tlt2hAdapter(), 0);
         externalId = imei();
-        // Trackers are registered directly only by platform admins (research path); owners claim by code.
-        await setPlatformRole(dataSource, fx.owner.id, 'ADMIN');
-        const res = await request(app.getHttpServer())
-            .post('/devices')
-            .set('Authorization', `Bearer ${fx.owner.token}`)
-            .send({
-                type: DeviceType.TRACKER,
-                protocol: DeviceProtocol.TLT2H,
-                name: `tracker-${externalId}`,
-                externalId,
-                petId: fx.petId,
-            })
-            .expect(201);
-        trackerId = res.body.id;
-        await setPlatformRole(dataSource, fx.owner.id, null);
+        // Owners claim catalog trackers by code; the CLI `add` path registers one directly.
+        trackerId = await registerTracker(app, fx.owner.id, externalId, fx.petId);
+        admin = await createStaffUser(app, PlatformRole.ADMIN, 'devctl');
     });
 
     afterAll(async () => {
         await cleanupTrackingFixture(dataSource, fx);
+        if (admin) await dataSource.query('DELETE FROM users WHERE id = $1', [admin.id]);
         await app.close();
     });
 
@@ -229,16 +222,26 @@ describe('Device control: commands, status, last position (e2e)', () => {
             await waitFor(() => mt710.received === 'MODE,1,10LOCK,10,60');
         });
 
-        it('a platform admin may send a custom command', async () => {
+        it('a legacy owner with an old platform role is a plain member: no custom command', async () => {
             await setPlatformRole(dataSource, fx.owner.id, 'ADMIN');
-            const res = await request(server())
+            await request(server())
                 .post(`/devices/${trackerId}/commands`)
                 .set(auth(fx.owner.token))
+                .send({ type: DeviceCommandType.CUSTOM, text: 'RCONF,1' })
+                .expect(403);
+            await setPlatformRole(dataSource, fx.owner.id, null);
+        });
+
+        it('a staff admin sends a custom command from the admin panel; who and what is stored', async () => {
+            const res = await request(server())
+                .post(`/admin/fleet/${trackerId}/commands`)
+                .set(auth(admin.token))
                 .send({ type: DeviceCommandType.CUSTOM, text: 'RCONF,1' })
                 .expect(201);
             expect(res.body).toMatchObject({ type: 'CUSTOM', text: 'RCONF,1', status: 'SENT' });
             await waitFor(() => mt710.received.endsWith('RCONF,1'));
-            await setPlatformRole(dataSource, fx.owner.id, null);
+            const [row] = await dataSource.query('SELECT requested_by, type, text FROM device_commands WHERE id = $1', [res.body.id]);
+            expect(row).toEqual({ requested_by: admin.id, type: 'CUSTOM', text: 'RCONF,1' });
         });
 
         it('status shows "waiting for GPS" after messages without a fix', async () => {

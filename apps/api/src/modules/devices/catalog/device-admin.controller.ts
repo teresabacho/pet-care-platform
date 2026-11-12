@@ -5,6 +5,7 @@ import { IsNull, Repository } from 'typeorm';
 import { DeviceClaimCodeDto, PlatformRole } from '@pet-care/shared';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { PlatformRolesGuard } from '../../auth/guards/platform-roles.guard';
+import { StaffAuthGuard } from '../../auth/guards/staff-auth.guard';
 import { PlatformRoles } from '../../auth/decorators/platform-roles.decorator';
 import { Device } from '../entities/device.entity';
 import { DeviceModel } from '../entities/device-model.entity';
@@ -12,12 +13,13 @@ import { CreateDeviceModelDto, CreateFreeDeviceDto, TransferDeviceDto, UpdateDev
 import { DeviceCatalogService } from './device-catalog.service';
 
 /**
- * Platform administration of devices ([K2]). Never returns coordinates: technical status of a
- * single device is GET /devices/:id/status (allowed for staff), coordinates need an owner grant.
+ * Platform administration of devices ([K2], admin panel [L]). Never returns coordinates: status
+ * and grant-gated coordinates of a device are under /admin/fleet (AdminDevicesController).
  */
 @ApiTags('devices-admin')
 @Controller('admin')
-@UseGuards(JwtAuthGuard, PlatformRolesGuard)
+// Staff accounts only ([L]): a member token is refused by the staff strategy.
+@UseGuards(StaffAuthGuard, PlatformRolesGuard)
 @ApiBearerAuth()
 export class DeviceAdminController {
     constructor(

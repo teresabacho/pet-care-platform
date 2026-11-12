@@ -1,22 +1,22 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowLeft, ChevronRight, KeyRound, Loader2 } from 'lucide-react'
+import { ChevronRight, KeyRound, Loader2 } from 'lucide-react'
 import {
   DeviceProtocol,
   DeviceType,
   PlatformRole,
   type DeviceClaimCodeDto,
+  type DeviceDto,
   type DeviceModelDto,
-  type DeviceStatusDto,
 } from '@pet-care/shared'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import DeviceStatusBadges from '@/components/devices/DeviceStatusBadges'
-import { devicesService, type AdminDeviceRow } from '../services/devices.service'
-import { useAuthStore } from '../store/authStore'
-import { TYPE_LABELS, deviceErrorMessage } from '@/lib/device-labels'
+import { adminService } from '../../services/admin.service'
+import { useAdminAuthStore } from '../../store/adminAuthStore'
+import { adminErrorMessage as deviceErrorMessage } from '@/lib/admin-labels'
+import { TYPE_LABELS } from '@/lib/device-labels'
 
 const SELECT_CLASS =
   'h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
@@ -44,14 +44,12 @@ function ClaimCodeNotice({ number, result, onClose }: { number: string; result: 
 }
 
 /**
- * Platform staff: every device with its technical status (never coordinates), plus a minimal
- * catalog for admins — add a model, add a free device and show its claim code once.
+ * Catalog ([K2], moved into the admin panel in [L]): supported models, free pre-configured
+ * devices waiting to be claimed and their one-time claim codes. No coordinates here.
  */
-export default function AdminDevicesPage() {
-  const user = useAuthStore((s) => s.user)
-  const isAdmin = user?.platformRole === PlatformRole.ADMIN
-  const [devices, setDevices] = useState<AdminDeviceRow[] | null>(null)
-  const [statuses, setStatuses] = useState<Record<string, DeviceStatusDto>>({})
+export default function AdminCatalogPage() {
+  const isAdmin = useAdminAuthStore((s) => s.account?.platformRole === PlatformRole.ADMIN)
+  const [devices, setDevices] = useState<DeviceDto[] | null>(null)
   const [models, setModels] = useState<DeviceModelDto[]>([])
   const [error, setError] = useState<string | null>(null)
 
@@ -68,16 +66,10 @@ export default function AdminDevicesPage() {
 
   const load = useCallback(async () => {
     try {
-      const [d, m] = await Promise.all([devicesService.adminListDevices(), devicesService.adminListModels()])
-      setDevices(d)
+      const [d, m] = await Promise.all([adminService.catalogDevices(), adminService.models()])
+      setDevices(d.filter((x) => !x.userId))
       setModels(m)
       setError(null)
-      const results = await Promise.allSettled(d.map((x) => devicesService.getStatus(x.id)))
-      const next: Record<string, DeviceStatusDto> = {}
-      results.forEach((r) => {
-        if (r.status === 'fulfilled') next[r.value.deviceId] = r.value
-      })
-      setStatuses(next)
     } catch (e) {
       setDevices([])
       setError(deviceErrorMessage(e, 'Не вдалося завантажити пристрої.'))
@@ -93,7 +85,7 @@ export default function AdminDevicesPage() {
     setBusy(true)
     setFormError(null)
     try {
-      const result = await devicesService.adminCreateFreeDevice({
+      const result = await adminService.createFreeDevice({
         modelId,
         externalId: number.trim(),
         name: name.trim() || undefined,
@@ -109,9 +101,9 @@ export default function AdminDevicesPage() {
     }
   }
 
-  async function newCode(device: AdminDeviceRow) {
+  async function newCode(device: DeviceDto) {
     try {
-      setIssued({ number: device.externalId, result: await devicesService.adminNewClaimCode(device.id) })
+      setIssued({ number: device.externalId, result: await adminService.newClaimCode(device.id) })
     } catch (err) {
       setError(deviceErrorMessage(err))
     }
@@ -120,7 +112,7 @@ export default function AdminDevicesPage() {
   async function addModel(e: FormEvent) {
     e.preventDefault()
     try {
-      await devicesService.adminCreateModel({ name: modelName.trim(), type: modelType, protocol: modelProtocol })
+      await adminService.createModel({ name: modelName.trim(), type: modelType, protocol: modelProtocol })
       setModelName('')
       await load()
     } catch (err) {
@@ -131,15 +123,12 @@ export default function AdminDevicesPage() {
   const activeModels = models.filter((m) => m.isActive)
 
   return (
-    <div className="bg-zinc-50 min-h-[calc(100vh-4rem)]">
-      <div className="max-w-3xl mx-auto px-4 py-6 flex flex-col gap-4">
-        <Link to="/devices" className="inline-flex items-center gap-1 text-sm text-muted-foreground">
-          <ArrowLeft className="size-4" /> Пристрої
-        </Link>
+    <div>
+      <div className="max-w-3xl flex flex-col gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">Адміністрування пристроїв</h1>
+          <h1 className="text-2xl font-semibold">Каталог</h1>
           <p className="text-sm text-muted-foreground">
-            Лише технічний стан. Координати відкриваються, тільки коли власник надав доступ підтримці.
+            Моделі й вільні налаштовані пристрої. Власник додає трекер за номером і одноразовим кодом з коробки.
           </p>
         </div>
 
@@ -179,23 +168,22 @@ export default function AdminDevicesPage() {
         )}
 
         <section className="flex flex-col gap-2">
-          <h2 className="text-sm font-semibold text-zinc-700">Усі пристрої</h2>
+          <h2 className="text-sm font-semibold text-zinc-700">Вільні пристрої</h2>
           {devices === null ? (
             <Loader2 className="size-6 animate-spin text-muted-foreground" />
           ) : devices.length === 0 ? (
-            <Card className="p-4 text-sm text-muted-foreground">Пристроїв немає.</Card>
+            <Card className="p-4 text-sm text-muted-foreground">Вільних пристроїв немає.</Card>
           ) : (
             devices.map((d) => (
               <Card key={d.id} className="p-3 flex items-center gap-3">
-                <Link to={`/devices/${d.id}`} className="min-w-0 flex-1 flex flex-col gap-1">
+                <Link to={`/admin/devices/${d.id}`} className="min-w-0 flex-1 flex flex-col gap-1">
                   <div className="flex flex-wrap items-baseline gap-x-2">
                     <span className="font-medium">{d.name}</span>
                     <span className="text-xs text-muted-foreground">
                       {TYPE_LABELS[d.type]} · {d.model ?? d.protocol} · {d.externalId}
                     </span>
                   </div>
-                  <span className="text-xs text-muted-foreground">{d.userId ? 'має власника' : 'вільний, чекає на власника'}</span>
-                  {statuses[d.id] && <DeviceStatusBadges status={statuses[d.id]} />}
+                  <span className="text-xs text-muted-foreground">вільний, чекає на власника</span>
                 </Link>
                 {isAdmin && !d.userId ? (
                   <Button variant="outline" size="sm" onClick={() => newCode(d)}>

@@ -49,6 +49,7 @@ export interface PositionScope {
 }
 
 export interface DeviceAccessFacts {
+    // platformRole = the staff role of a staff account ([L]); always null for members.
     user: { id: string; platformRole: PlatformRole | null };
     device: { id: string; type: DeviceType; userId: string | null; petId: string | null; ownedSince: Date | null };
     // Active booking where the user is the caretaker of the pet wearing this tracker.

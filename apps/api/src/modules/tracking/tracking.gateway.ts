@@ -1,3 +1,4 @@
+import { STAFF_TOKEN_KIND } from '../auth/account';
 import {
     ConnectedSocket, MessageBody, OnGatewayConnection,
     SubscribeMessage, WebSocketGateway, WebSocketServer, WsException,
@@ -67,7 +68,13 @@ export class TrackingGateway implements OnGatewayConnection {
             return;
         }
         try {
-            const payload = await this.jwtService.verifyAsync<{ sub: string }>(token);
+            const payload = await this.jwtService.verifyAsync<{ sub: string; kind?: string }>(token);
+            // Staff accounts ([L]) take part in no booking: their tokens are refused here.
+            if (payload.kind === STAFF_TOKEN_KIND) {
+                this.logger.warn(`Tracking WS rejected (staff token): ${client.id}`);
+                client.disconnect(true);
+                return;
+            }
             client.data.principal = { kind: 'user', userId: payload.sub };
             client.emit('tracking:connected', { userId: payload.sub });
         } catch (err) {

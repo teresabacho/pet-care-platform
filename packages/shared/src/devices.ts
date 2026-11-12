@@ -256,6 +256,10 @@ export interface DeviceSupportGrantDto {
 export enum DeviceAccessLogAction {
     LAST_POSITION = 'LAST_POSITION',
     TRACK = 'TRACK',
+    // Points table in the admin panel.
+    POSITIONS = 'POSITIONS',
+    // CSV export of points.
+    EXPORT = 'EXPORT',
 }
 
 // One read of coordinates by platform staff under an owner grant. Never contains coordinates.

@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Request, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { DeviceAccessRelation, DeviceClaimCodeDto, PlatformRole, SharedDeviceDto } from '@pet-care/shared';
+import { DeviceAccessRelation, DeviceClaimCodeDto, SharedDeviceDto } from '@pet-care/shared';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { User } from '../auth/entities/user.entity';
 import { DevicesService } from './devices.service';
@@ -30,13 +30,14 @@ export class DevicesController {
 
     @Post()
     @ApiOperation({
-        summary: 'Зареєструвати свій телефон (доглядальник). Трекер — лише через POST /devices/claim (адміністратор — напряму)',
+        summary: 'Зареєструвати свій телефон (доглядальник). Трекер — лише через POST /devices/claim',
     })
     @ApiResponse({ status: 201, description: 'Пристрій створено' })
     @ApiResponse({ status: 403, description: 'Трекер напряму, чужа тварина, або телефон реєструє не доглядальник' })
     @ApiResponse({ status: 409, description: 'Пристрій з таким externalId уже існує' })
     create(@Request() req: { user: User }, @Body() dto: CreateDeviceDto): Promise<Device> {
-        return this.devices.create(req.user.id, dto, { allowTracker: req.user.platformRole === PlatformRole.ADMIN });
+        // Research trackers are added by staff in the admin panel ([L]); members claim trackers.
+        return this.devices.create(req.user.id, dto, { allowTracker: false });
     }
 
     @Post('claim')

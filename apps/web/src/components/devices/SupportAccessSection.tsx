@@ -13,6 +13,8 @@ import { deviceErrorMessage, formatDateTime } from '@/lib/device-labels'
 const ACTION_LABELS: Record<DeviceAccessLogAction, string> = {
   [DeviceAccessLogAction.LAST_POSITION]: 'переглянув(-ла) останню точку',
   [DeviceAccessLogAction.TRACK]: 'переглянув(-ла) маршрут',
+  [DeviceAccessLogAction.POSITIONS]: 'переглянув(-ла) таблицю точок',
+  [DeviceAccessLogAction.EXPORT]: 'завантажив(-ла) точки у CSV',
 }
 
 /**
