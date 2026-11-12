@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Build the API image on the Mac (linux/amd64), ship it to the VPS and (re)start the stack.
+# Build the API image (linux/amd64) and the web site on the Mac, ship both to the VPS and (re)start the stack.
 # Usage (repo root):  deploy/deploy.sh <ssh-target> <public-host>
 #   e.g.              deploy/deploy.sh root@203.0.113.10 203-0-113-10.sslip.io
 # The real server address is never stored in git.
 # Optional (written to host.conf on the server; empty = off):
 #   FORWARD_TRACCAR_HOST=demo.traccar.org  copy every device message to Traccar (transition period, [K1])
+#   SKIP_BUILD=1   reuse the last API image;  SKIP_WEB=1  keep the site that is already on the server
+# The web is built with VITE_API_URL=/api (same origin; Caddy routes /api/* to the API, see Caddyfile).
 # Platform admins are set with the devices CLI on the server ([K2]):
 #   docker compose exec api node dist/scripts/devices-cli.js promote --email <user> --role ADMIN
 set -euo pipefail
@@ -23,6 +25,10 @@ esac
 if [ "${SKIP_BUILD:-0}" != "1" ]; then
     docker buildx build --platform linux/amd64 -f "$HERE/api.Dockerfile" -t petcare-api:latest --load "$HERE/.."
 fi
+if [ "${SKIP_WEB:-0}" != "1" ]; then
+    (cd "$HERE/../packages/shared" && pnpm -s run build)
+    (cd "$HERE/../apps/web" && VITE_API_URL=/api pnpm -s run build)
+fi
 
 "${SSH[@]}" 'bash -s' < "$HERE/setup-server.sh"
 # Secrets are created once by the user with init-secrets.sh (see the header of that script).
@@ -35,6 +41,14 @@ echo "shipping image..."
 docker save petcare-api:latest | gzip -1 | "${SSH[@]}" 'gunzip | docker load'
 
 scp -i "$SSH_KEY" -q "$HERE/docker-compose.yml" "$HERE/Caddyfile" "$TARGET:$APP_DIR/"
+
+if [ "${SKIP_WEB:-0}" != "1" ]; then
+    echo "shipping web site..."
+    # Unpack next to the live copy, then swap: visitors never see a half-copied site.
+    tar -C "$HERE/../apps/web/dist" -czf - . | "${SSH[@]}" "set -e; mkdir -p $APP_DIR/site && cd $APP_DIR/site \
+        && rm -rf next old && mkdir next && tar -xzf - -C next \
+        && if [ -d current ]; then mv current old; fi && mv next current && rm -rf old"
+fi
 "${SSH[@]}" "echo 'PUBLIC_HOST=$PUBLIC_HOST' > $APP_DIR/host.conf && echo 'FRONTEND_URL=https://$PUBLIC_HOST' >> $APP_DIR/host.conf \
     && echo 'RECEIVER_FORWARD_TRACCAR_HOST=$FORWARD_TRACCAR_HOST' >> $APP_DIR/host.conf \
     && chown -R petcare:petcare $APP_DIR && cd $APP_DIR && docker compose up -d --remove-orphans && docker image prune -f >/dev/null \

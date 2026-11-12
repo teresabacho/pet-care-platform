@@ -20,6 +20,11 @@ import MessagesPage from './pages/MessagesPage'
 import BookingCreatePage from './pages/BookingCreatePage'
 import BookingTrackingPage from './pages/BookingTrackingPage'
 import StubCheckoutPage from './pages/StubCheckoutPage'
+import DevicesPage from './pages/DevicesPage'
+import DeviceDetailPage from './pages/DeviceDetailPage'
+import AddTrackerPage from './pages/AddTrackerPage'
+import AddPhonePage from './pages/AddPhonePage'
+import AdminDevicesPage from './pages/AdminDevicesPage'
 
 export default function App() {
   return (
@@ -54,6 +59,11 @@ export default function App() {
             <Route path="/bookings/new" element={<BookingCreatePage />} />
             <Route path="/bookings/:id/tracking" element={<BookingTrackingPage />} />
             <Route path="/payments/stub-checkout" element={<StubCheckoutPage />} />
+            <Route path="/devices" element={<DevicesPage />} />
+            <Route path="/devices/add" element={<AddTrackerPage />} />
+            <Route path="/devices/add-phone" element={<AddPhonePage />} />
+            <Route path="/devices/:id" element={<DeviceDetailPage />} />
+            <Route path="/admin/devices" element={<AdminDevicesPage />} />
             <Route
               path="/settings/caretaker-profile"
               element={<CaretakerProfileDashboard />}

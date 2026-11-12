@@ -1,5 +1,6 @@
 import type {
   UserRole,
+  PlatformRole,
   ServiceType,
   PriceUnit,
   BookingStatus,
@@ -60,6 +61,8 @@ export interface User {
   floor: string | null
   entrance: string | null
   createdAt: string
+  // Platform staff (ADMIN / SUPPORT) — set only with the devices CLI; null for everyone else.
+  platformRole?: PlatformRole | null
   // /auth/me і /users/:id повертають з relation 'caretakerProfile'.
   caretakerProfile?: CaretakerProfile | null
 }

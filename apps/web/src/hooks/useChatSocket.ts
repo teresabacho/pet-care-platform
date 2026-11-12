@@ -3,8 +3,9 @@ import { io, Socket } from 'socket.io-client'
 import { useAuthStore } from '../store/authStore'
 import { useChatStore } from '../store/chatStore'
 import type { ChatMessage } from '../types'
+import { socketTarget } from '../lib/api-config'
 
-const WS_URL = 'http://localhost:3000/chat'
+const WS = socketTarget('/chat')
 
 interface MessageReadPayload {
   conversationId: string
@@ -47,7 +48,8 @@ export function useChatSocket(): void {
       return
     }
 
-    const socket = io(WS_URL, {
+    const socket = io(WS.url, {
+      path: WS.path,
       auth: { token: accessToken },
       // default transports (polling → websocket upgrade) — більш стабільно
       reconnection: true,
