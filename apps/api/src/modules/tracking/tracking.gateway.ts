@@ -12,6 +12,22 @@ import { SubscribeDto } from './dto/subscribe.dto';
 import { TrackingAccessService, TrackingPrincipal } from './access/tracking-access.service';
 import { wsCorsOptions } from '../../common/ws-cors';
 import { TrackingSessionStatus } from '@pet-care/shared';
+import { DeviceFeedService } from './devices/device-feed.service';
+import { PointSource } from './devices/device-walk.policy';
+
+/** One point on its way to the buffer and the live map, whatever its source. */
+export interface LivePointInput {
+    // Optional stable id (device points); otherwise the buffer assigns a random one.
+    id?: string;
+    sessionId: string;
+    walkSegmentId: string | null;
+    lat: number;
+    lng: number;
+    altitude?: number;
+    speed?: number;
+    timestamp: string;
+    source: PointSource;
+}
 
 interface TrackingSocket extends Socket {
     data: { principal?: TrackingPrincipal };
@@ -39,6 +55,7 @@ export class TrackingGateway implements OnGatewayConnection {
         private readonly geoService: GeoService,
         private readonly access: TrackingAccessService,
         private readonly jwtService: JwtService,
+        private readonly deviceFeed: DeviceFeedService,
     ) {}
 
     async handleConnection(client: TrackingSocket): Promise<void> {
@@ -93,31 +110,56 @@ export class TrackingGateway implements OnGatewayConnection {
             throw new WsException('Tracking session not active');
         }
 
+        // A tracker / phone linked to this walk reported within the last couple of minutes:
+        // its points win, a second track from the browser would only zigzag the map.
+        const device = await this.deviceFeed.current(dto.sessionId);
+        if (device) return { ok: true, skipped: device };
+
         const activeSegment = await this.trackingService.findActiveSegmentBySessionId(dto.sessionId);
+        await this.publishPoint({ ...dto, walkSegmentId: activeSegment?.id ?? null, source: 'BROWSER' });
+        return { ok: true };
+    }
 
-        await this.trackingService.bufferPoint(dto, activeSegment?.id ?? null);
+    /**
+     * Buffer a point (→ TrackPoint), push it to the session room and check the geofence.
+     * Shared by `tracking:send-point`, the in-app emulator and receiver devices (DevicePositionsListener).
+     * Callers have already checked access and resolved the walk segment.
+     */
+    async publishPoint(p: LivePointInput): Promise<void> {
+        await this.trackingService.bufferPoint(
+            {
+                id: p.id,
+                sessionId: p.sessionId,
+                lat: p.lat,
+                lng: p.lng,
+                altitude: p.altitude,
+                speed: p.speed,
+                timestamp: p.timestamp,
+            },
+            p.walkSegmentId,
+        );
 
-        // Broadcast live point to subscribed owner
-        this.server.to(`session:${dto.sessionId}`).emit('tracking:live-point', {
-            lat: dto.lat,
-            lng: dto.lng,
-            altitude: dto.altitude,
-            speed: dto.speed,
-            timestamp: dto.timestamp,
-            walkSegmentId: activeSegment?.id ?? null,
+        const room = this.server.to(`session:${p.sessionId}`);
+        room.emit('tracking:live-point', {
+            lat: p.lat,
+            lng: p.lng,
+            altitude: p.altitude ?? null,
+            speed: p.speed ?? null,
+            timestamp: p.timestamp,
+            walkSegmentId: p.walkSegmentId,
+            source: p.source,
         });
 
         // Geofence check: if a geofence exists and the pet is outside — alert the owner
-        const isInside = await this.geoService.checkGeofence(dto.lat, dto.lng, dto.sessionId);
+        const isInside = await this.geoService.checkGeofence(p.lat, p.lng, p.sessionId);
         if (!isInside) {
-            this.server.to(`session:${dto.sessionId}`).emit('tracking:geofence-alert', {
-                sessionId: dto.sessionId,
-                lat: dto.lat,
-                lng: dto.lng,
-                timestamp: dto.timestamp,
+            room.emit('tracking:geofence-alert', {
+                sessionId: p.sessionId,
+                lat: p.lat,
+                lng: p.lng,
+                timestamp: p.timestamp,
             });
         }
-        return { ok: true };
     }
 
     // Called by TrackingController after a new walk segment is created

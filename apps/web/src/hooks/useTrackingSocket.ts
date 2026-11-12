@@ -12,6 +12,8 @@ export interface LivePoint {
   speed: number | null
   timestamp: string
   walkSegmentId: string | null
+  // Where the point came from: pet's tracker, caretaker's phone, or the browser/emulator.
+  source?: 'TRACKER' | 'PHONE' | 'BROWSER'
 }
 
 interface UseTrackingSocketOptions {

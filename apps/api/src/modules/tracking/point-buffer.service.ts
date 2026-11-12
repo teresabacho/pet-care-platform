@@ -78,8 +78,9 @@ export class PointBufferService implements OnModuleInit {
         }
     }
 
-    async push(point: Omit<BufferedPoint, 'id'>): Promise<void> {
-        const entry: BufferedPoint = { id: randomUUID(), ...point };
+    // `id` may be given by the caller (device points use a stable id, so a repeat is dropped on INSERT).
+    async push(point: Omit<BufferedPoint, 'id'> & { id?: string }): Promise<void> {
+        const entry: BufferedPoint = { ...point, id: point.id ?? randomUUID() };
         await this.redis
             .multi()
             .rpush(bufferKey(point.sessionId), JSON.stringify(entry))
