@@ -1,7 +1,9 @@
 # HTTPS with an automatic Let's Encrypt certificate for PUBLIC_HOST (from host.conf).
-# One host, three parts:
+# One host, four parts:
 #   /osmand…  → phone receiver (Traccar Client), unchanged
 #   /api/…    → REST API and Socket.IO (/api/socket.io), prefix stripped; the web is built with VITE_API_URL=/api
+#   /pet-care-public/…, /pet-care-private/… → MinIO, path unchanged (S3 path-style). The Host header is
+#               passed through as is, so presigned URLs signed for https://<host> stay valid; same origin = no CORS
 #   the rest  → the web site: static files from ./site/current (deploy.sh), unknown paths → index.html (SPA)
 {$PUBLIC_HOST} {
 	encode gzip
@@ -13,6 +15,12 @@
 
 	handle_path /api/* {
 		reverse_proxy api:3000
+	}
+
+	# Bucket names must match S3_PUBLIC_BUCKET / S3_PRIVATE_BUCKET in docker-compose.yml.
+	@s3 path /pet-care-public/* /pet-care-private/*
+	handle @s3 {
+		reverse_proxy minio:9000
 	}
 
 	handle {
