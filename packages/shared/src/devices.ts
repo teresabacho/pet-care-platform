@@ -158,6 +158,8 @@ export interface DeviceModelDto {
     protocol: DeviceProtocol;
     isActive: boolean;
     createdAt: string;
+    // Admin listing only: how many devices use this model (a used model cannot be deleted).
+    deviceCount?: number;
 }
 
 export interface CreateDeviceModelRequest {
@@ -165,6 +167,20 @@ export interface CreateDeviceModelRequest {
     type: DeviceType;
     protocol: DeviceProtocol;
 }
+
+// Type and protocol can change only while no device uses the model.
+export interface UpdateDeviceModelRequest {
+    name?: string;
+    type?: DeviceType;
+    protocol?: DeviceProtocol;
+    isActive?: boolean;
+}
+
+// The protocol each device type speaks today: tlt2h = Mictrack MT710, osmand = Traccar Client.
+export const DEFAULT_PROTOCOL_BY_TYPE: Record<DeviceType, DeviceProtocol> = {
+    [DeviceType.TRACKER]: DeviceProtocol.TLT2H,
+    [DeviceType.PHONE]: DeviceProtocol.OSMAND,
+};
 
 // Admin pre-configures a device and adds it to the catalog as free.
 export interface CreateFreeDeviceRequest {
@@ -273,4 +289,46 @@ export interface DeviceAccessLogEntryDto {
     rangeTo: string | null;
     points: number;
     createdAt: string;
+}
+
+// ── Caretaker phone during a walk ([M]) ──────────────────────────────────
+
+// Is the caretaker's phone (Traccar Client) sending points? Times only, never coordinates.
+export enum PhoneLinkState {
+    // The caretaker has no active phone registered.
+    NO_PHONE = 'NO_PHONE',
+    // Registered, but nothing has ever arrived from it.
+    NEVER = 'NEVER',
+    // A message arrived within the last few minutes (ONLINE_WINDOW).
+    SENDING = 'SENDING',
+    // Last message is older than that.
+    NOT_SENDING = 'NOT_SENDING',
+}
+
+export interface PhoneLinkDto {
+    // Only for the caretaker who owns the phone; null for the pet owner.
+    deviceId: string | null;
+    name: string;
+    state: PhoneLinkState;
+    lastMessageAt: string | null;
+    // When the server last received a GPS point from it (server time).
+    lastPointAt: string | null;
+}
+
+export interface PhoneWalkStatusDto {
+    // The booking of the running walk (or the asked booking).
+    bookingId: string | null;
+    // The running walk of this caretaker, or null. The pet owner gets phones only while it runs.
+    walkStartedAt: string | null;
+    // Best of all phones (SENDING if any phone sends).
+    state: PhoneLinkState;
+    lastMessageAt: string | null;
+    lastPointAt: string | null;
+    phones: PhoneLinkDto[];
+    // Walk running and the phone silent for more than `thresholdMinutes` (rule PHONE_SILENT_DURING_WALK).
+    silentDuringWalk: boolean;
+    silentMinutes: number | null;
+    thresholdMinutes: number;
+    // Start of the open PHONE_SILENT_DURING_WALK event, when the minute check has already opened it.
+    silentEventSince: string | null;
 }

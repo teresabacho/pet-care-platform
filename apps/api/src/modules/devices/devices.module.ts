@@ -35,6 +35,8 @@ import { DeviceEvent } from './events/device-event.entity';
 import { DeviceEventRead } from './events/device-event-read.entity';
 import { DeviceEventsService } from './events/device-events.service';
 import { DeviceEventsScheduler } from './events/device-events.scheduler';
+import { PhoneWalkStatusService } from './events/phone-walk-status.service';
+import { PhoneWalkStatusController } from './events/phone-walk-status.controller';
 
 @Module({
     imports: [
@@ -65,6 +67,7 @@ import { DeviceEventsScheduler } from './events/device-events.scheduler';
         ToiletEventsController,
         DeviceAdminController,
         DeviceModelsController,
+        PhoneWalkStatusController,
     ],
     providers: [
         DevicesService,
@@ -81,6 +84,7 @@ import { DeviceEventsScheduler } from './events/device-events.scheduler';
         DeviceCatalogService,
         DeviceEventsService,
         DeviceEventsScheduler,
+        PhoneWalkStatusService,
     ],
     exports: [
         DevicesService,
