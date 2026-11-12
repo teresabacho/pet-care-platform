@@ -31,6 +31,10 @@ import { DeviceTrackService } from './access/device-track.service';
 import { DeviceSupportService } from './access/device-support.service';
 import { DeviceCatalogService } from './catalog/device-catalog.service';
 import { DeviceAdminController, DeviceModelsController } from './catalog/device-admin.controller';
+import { DeviceEvent } from './events/device-event.entity';
+import { DeviceEventRead } from './events/device-event-read.entity';
+import { DeviceEventsService } from './events/device-events.service';
+import { DeviceEventsScheduler } from './events/device-events.scheduler';
 
 @Module({
     imports: [
@@ -44,6 +48,8 @@ import { DeviceAdminController, DeviceModelsController } from './catalog/device-
             DeviceSupportGrant,
             DeviceAccessLog,
             DeviceClaimAttempt,
+            DeviceEvent,
+            DeviceEventRead,
             Pet,
             CaretakerProfile,
             User,
@@ -73,6 +79,8 @@ import { DeviceAdminController, DeviceModelsController } from './catalog/device-
         DeviceTrackService,
         DeviceSupportService,
         DeviceCatalogService,
+        DeviceEventsService,
+        DeviceEventsScheduler,
     ],
     exports: [
         DevicesService,
@@ -84,6 +92,8 @@ import { DeviceAdminController, DeviceModelsController } from './catalog/device-
         DeviceStatusService,
         DeviceAccessService,
         DeviceCatalogService,
+        DeviceTrackService,
+        DeviceEventsService,
     ],
 })
 export class DevicesModule {}

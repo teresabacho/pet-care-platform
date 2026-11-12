@@ -23,6 +23,7 @@ import { PaymentsModule } from './modules/payments/payments.module';
 import { DevicesModule } from './modules/devices/devices.module';
 import { GeocodingModule } from './modules/geocoding/geocoding.module';
 import { ReceiverModule } from './modules/devices/receiver/receiver.module';
+import { AdminModule } from './modules/admin/admin.module';
 import { buildTypeOrmOptions } from './config/typeorm.config';
 
 @Module({
@@ -62,6 +63,7 @@ import { buildTypeOrmOptions } from './config/typeorm.config';
     DevicesModule,
     GeocodingModule,
     ReceiverModule,
+    AdminModule,
   ],
 })
 export class AppModule {}

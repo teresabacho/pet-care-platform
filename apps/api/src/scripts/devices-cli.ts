@@ -12,7 +12,7 @@
  *   pnpm devices status [--device mt710_dog]
  *
  * Platform administration ([K2]; on the server: docker compose exec api node dist/scripts/devices-cli.js …):
- *   pnpm devices promote --email <user> --role ADMIN|SUPPORT|NONE
+ *   (staff accounts: pnpm admin invite … — see src/scripts/admin-cli.ts; `promote` is gone since [L])
  *   pnpm devices models
  *   pnpm devices model-add --name "Mictrack MT710" --type TRACKER --protocol tlt2h
  *   pnpm devices free-add --model "Mictrack MT710" --external-id <IMEI> [--name …]   (prints the box code once)
@@ -32,7 +32,7 @@ import { readdir, stat } from 'fs/promises';
 import { spawn } from 'child_process';
 import { homedir } from 'os';
 import { join, extname, basename, resolve } from 'path';
-import { DeviceCommandType, DeviceProtocol, DeviceType, PlatformRole } from '@pet-care/shared';
+import { DeviceCommandType, DeviceProtocol, DeviceType } from '@pet-care/shared';
 import { buildTypeOrmOptions } from '../config/typeorm.config';
 import { DevicesModule } from '../modules/devices/devices.module';
 import { DevicesService } from '../modules/devices/devices.service';
@@ -66,7 +66,6 @@ const USAGE = `Usage:
   pnpm devices pull-vps --ssh <user@vps> [--key <ssh key>] [--days N | --from YYYY-MM-DD]
   pnpm devices command --device <name> --type START_WALK|STOP_WALK|WALK_60_MIN|CUSTOM [--text <custom command>]
   pnpm devices status [--device <name>]
-  pnpm devices promote --email <user email> --role ADMIN|SUPPORT|NONE
   pnpm devices models
   pnpm devices model-add --name <model name> --type TRACKER|PHONE --protocol tlt2h|osmand
   pnpm devices free-add --model <model name> --external-id <id> [--name <name>]
@@ -152,7 +151,6 @@ async function main(): Promise<void> {
             ssh: { type: 'string' },
             key: { type: 'string' },
             text: { type: 'string' },
-            role: { type: 'string' },
             'keep-history': { type: 'boolean' },
         },
     });
@@ -285,15 +283,12 @@ async function main(): Promise<void> {
                 break;
             }
             case 'promote': {
-                // The only way to make someone platform staff: no API, no self-service, no secrets.
-                const role = values.role?.toUpperCase();
-                if (!values.email || !role || !['ADMIN', 'SUPPORT', 'NONE'].includes(role)) throw new Error(USAGE);
-                const users = app.get<Repository<User>>(getRepositoryToken(User));
-                const user = await users.findOne({ where: { email: values.email } });
-                if (!user) throw new Error(`No user with email ${values.email}`);
-                await users.update(user.id, { platformRole: role === 'NONE' ? null : (role as PlatformRole) });
-                console.log(`${values.email}: platform role = ${role}`);
-                break;
+                // Removed in [L]: staff is a separate account created by invite.
+                throw new Error(
+                    'promote is gone: staff accounts are created with "pnpm admin invite --email …" ' +
+                        '(server: docker compose exec api node dist/scripts/admin-cli.js invite …); ' +
+                        'to clear an old platform role use "admin demote --email …".',
+                );
             }
             case 'models': {
                 const models = await app.get(DeviceCatalogService).listModels(true);

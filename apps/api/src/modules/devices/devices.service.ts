@@ -30,13 +30,22 @@ export class DevicesService {
      * directly is reserved for platform admins (research devices) and the CLI: otherwise anyone could
      * squat on an IMEI they read off someone else's tracker.
      */
-    async create(userId: string, dto: CreateDeviceDto, opts: { allowTracker: boolean }): Promise<Device> {
+    async create(
+        userId: string,
+        dto: CreateDeviceDto,
+        opts: { allowTracker: boolean; staff?: boolean },
+    ): Promise<Device> {
         if (dto.type === DeviceType.TRACKER && !opts.allowTracker) {
             throw new ForbiddenException(
                 'Трекер додається за номером і кодом з коробки (POST /devices/claim)',
             );
         }
-        await this.assertTypeRules(userId, dto.type, dto.petId);
+        // A staff account owns research / test devices without pets or a caretaker profile ([L]).
+        if (opts.staff) {
+            if (dto.petId) throw new BadRequestException('Пристрій адміністрації не прив’язується до тварини');
+        } else {
+            await this.assertTypeRules(userId, dto.type, dto.petId);
+        }
         const device = this.repo.create({
             type: dto.type,
             protocol: dto.protocol,

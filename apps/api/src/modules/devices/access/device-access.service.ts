@@ -1,7 +1,8 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, MoreThan, Repository } from 'typeorm';
-import { DeviceType, PlatformRole, WalkSegmentStatus } from '@pet-care/shared';
+import { DeviceType, PlatformRole, UserRole, WalkSegmentStatus } from '@pet-care/shared';
+import { staffRoleOf } from '../../auth/account';
 import { Device } from '../entities/device.entity';
 import { DeviceSupportGrant } from '../entities/device-support-grant.entity';
 import { Booking } from '../../bookings/entities/booking.entity';
@@ -17,6 +18,8 @@ import {
 /** Who is asking. Matches the authenticated User (JwtStrategy) without depending on the entity. */
 export interface DeviceActor {
     id: string;
+    // NULL = staff account ([L]); a member's platformRole is ignored (see auth/account.ts).
+    role: UserRole | null;
     platformRole: PlatformRole | null;
 }
 
@@ -62,15 +65,16 @@ export class DeviceAccessService {
 
     async evaluate(actor: DeviceActor, device: Device, now = new Date()): Promise<DeviceAccess | null> {
         const isOwner = device.userId !== null && device.userId === actor.id;
+        const staffRole = staffRoleOf({ role: actor.role, platformRole: actor.platformRole ?? null });
         const facts: DeviceAccessFacts = {
-            user: { id: actor.id, platformRole: actor.platformRole ?? null },
+            user: { id: actor.id, platformRole: staffRole },
             device,
             caretakerBooking: isOwner ? null : await this.findCaretakerBooking(actor.id, device),
             ownerWalk: null,
             supportGrant: null,
         };
         if (!isOwner && !facts.caretakerBooking) facts.ownerWalk = await this.findOwnerWalk(actor.id, device);
-        if (!isOwner && actor.platformRole) facts.supportGrant = await this.findActiveGrant(device, now);
+        if (!isOwner && staffRole) facts.supportGrant = await this.findActiveGrant(device, now);
         const decision = decideDeviceAccess(facts);
         return decision ? { ...decision, device } : null;
     }

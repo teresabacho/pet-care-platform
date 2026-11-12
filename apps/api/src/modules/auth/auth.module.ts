@@ -7,6 +7,7 @@ import { AuthService } from './auth.service';
 import { User } from './entities/user.entity';
 import { Session } from './entities/session.entity';
 import { JwtStrategy } from './jwt.strategy';
+import { StaffJwtStrategy } from './staff-jwt.strategy';
 
 @Module({
     imports: [
@@ -21,7 +22,7 @@ import { JwtStrategy } from './jwt.strategy';
         }),
     ],
     controllers: [AuthController],
-    providers: [AuthService, JwtStrategy],
+    providers: [AuthService, JwtStrategy, StaffJwtStrategy],
     exports: [AuthService, JwtModule],
 })
 export class AuthModule {}

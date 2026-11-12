@@ -3,9 +3,10 @@ import { Reflector } from '@nestjs/core';
 import { PlatformRole } from '@pet-care/shared';
 import { PLATFORM_ROLES_KEY } from '../decorators/platform-roles.decorator';
 import { User } from '../entities/user.entity';
+import { staffRoleOf } from '../account';
 
 /**
- * Allows the request only when the authenticated user has one of the @PlatformRoles.
+ * Allows the request only when the authenticated staff account has one of the @PlatformRoles.
  * The role is read from the database on every request (JwtStrategy loads the user),
  * so a demotion takes effect at once, without waiting for the token to expire.
  */
@@ -20,7 +21,8 @@ export class PlatformRolesGuard implements CanActivate {
         ]);
         if (!roles?.length) return true;
         const user = context.switchToHttp().getRequest<{ user?: User }>().user;
-        if (!user?.platformRole || !roles.includes(user.platformRole)) {
+        const role = user ? staffRoleOf(user) : null;
+        if (!role || !roles.includes(role)) {
             throw new ForbiddenException('Доступ лише для адміністрації платформи');
         }
         return true;

@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import { STAFF_TOKEN_KIND } from '../auth/account';
 import {
     ConnectedSocket,
     MessageBody,
@@ -45,9 +46,14 @@ export class ChatGateway
             return;
         }
         try {
-            const payload = await this.jwtService.verifyAsync<{ sub: string }>(
+            const payload = await this.jwtService.verifyAsync<{ sub: string; kind?: string }>(
                 token,
             );
+            // Staff accounts ([L]) have no conversations: their tokens are refused here.
+            if (payload.kind === STAFF_TOKEN_KIND) {
+                client.disconnect();
+                return;
+            }
             const userId = payload.sub;
             client.data.userId = userId;
             const conversationIds =

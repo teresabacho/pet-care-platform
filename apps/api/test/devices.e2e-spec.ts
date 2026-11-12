@@ -13,6 +13,7 @@ import {
     createE2eApp,
     createInProgressBooking,
     createTrackingFixture,
+    registerTracker,
     setPlatformRole,
     TrackingFixture,
 } from './utils/tracking-fixture';
@@ -62,24 +63,25 @@ describe('Devices, raw positions and toilet events (e2e)', () => {
                 .expect(403);
         });
 
-        it('a platform admin registers a tracker directly for their pet (research devices)', async () => {
+        it('an old platform role on a member account gives nothing: still 403 (staff is a separate account)', async () => {
             await setPlatformRole(dataSource, fx.owner.id, 'ADMIN');
-            trackerExternalId = uid();
-            const res = await request(server())
+            await request(server())
                 .post('/devices')
                 .set('Authorization', `Bearer ${fx.owner.token}`)
-                .send({
-                    type: DeviceType.TRACKER,
-                    protocol: DeviceProtocol.TLT2H,
-                    model: 'Mictrack MT710',
-                    name: `tracker-${trackerExternalId}`,
-                    externalId: trackerExternalId,
-                    petId: fx.petId,
-                })
-                .expect(201);
+                .send({ type: DeviceType.TRACKER, protocol: DeviceProtocol.TLT2H, name: 'x', externalId: uid(), petId: fx.petId })
+                .expect(403);
+            await setPlatformRole(dataSource, fx.owner.id, null);
+        });
+
+        it('the CLI path registers a tracker directly for the owner’s pet', async () => {
+            trackerExternalId = uid();
+            trackerId = await registerTracker(app, fx.owner.id, trackerExternalId, fx.petId);
+            const res = await request(server())
+                .get(`/devices/${trackerId}`)
+                .set('Authorization', `Bearer ${fx.owner.token}`)
+                .expect(200);
             expect(res.body).toMatchObject({ type: 'TRACKER', protocol: 'tlt2h', petId: fx.petId, userId: fx.owner.id });
             expect(res.body).not.toHaveProperty('claimCodeHash');
-            trackerId = res.body.id;
         });
 
         it('400 on invalid payload', async () => {
@@ -93,20 +95,9 @@ describe('Devices, raw positions and toilet events (e2e)', () => {
         it('409 on a duplicate external id', async () => {
             await request(server())
                 .post('/devices')
-                .set('Authorization', `Bearer ${fx.owner.token}`)
-                .send({ type: DeviceType.TRACKER, protocol: DeviceProtocol.TLT2H, name: 'dup', externalId: trackerExternalId })
+                .set('Authorization', `Bearer ${fx.caretaker.token}`)
+                .send({ type: DeviceType.PHONE, protocol: DeviceProtocol.OSMAND, name: 'dup', externalId: trackerExternalId })
                 .expect(409);
-            await setPlatformRole(dataSource, fx.owner.id, null);
-        });
-
-        it('403 when an admin links a tracker to someone else’s pet', async () => {
-            await setPlatformRole(dataSource, fx.stranger.id, 'ADMIN');
-            await request(server())
-                .post('/devices')
-                .set('Authorization', `Bearer ${fx.stranger.token}`)
-                .send({ type: DeviceType.TRACKER, protocol: DeviceProtocol.TLT2H, name: 'x', externalId: uid(), petId: fx.petId })
-                .expect(403);
-            await setPlatformRole(dataSource, fx.stranger.id, null);
         });
 
         it('403 when a non-caretaker registers a phone', async () => {

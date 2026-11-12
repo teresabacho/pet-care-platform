@@ -1,15 +1,15 @@
 import { INestApplication } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import * as request from 'supertest';
-import { BookingStatus, DeviceProtocol, DeviceType, DogSize, PositionSource, ServiceType } from '@pet-care/shared';
+import { BookingStatus, DeviceProtocol, DeviceType, DogSize, PlatformRole, PositionSource, ServiceType } from '@pet-care/shared';
 import { DevicePositionsRepository } from '../src/modules/devices/device-positions.repository';
 import { emptyPosition } from '../src/modules/devices/receiver/adapter';
 import {
     cleanupTrackingFixture,
     createE2eApp,
     createInProgressBooking,
+    createStaffUser,
     createTrackingFixture,
-    setPlatformRole,
     TestUser,
     TrackingFixture,
 } from './utils/tracking-fixture';
@@ -79,11 +79,10 @@ describe('Device access: roles, claiming, support grant, history (e2e)', () => {
         dataSource = app.get(DataSource);
         positions = app.get(DevicePositionsRepository);
         fx = await createTrackingFixture(app, 'devaccess');
-        admin = await register('admin');
-        support = await register('support');
+        // Staff are separate accounts made by invite ([L]); they use the admin panel API only.
+        admin = await createStaffUser(app, PlatformRole.ADMIN, 'devaccess');
+        support = await createStaffUser(app, PlatformRole.SUPPORT, 'devaccess');
         owner2 = await register('owner2');
-        await setPlatformRole(dataSource, admin.id, 'ADMIN');
-        await setPlatformRole(dataSource, support.id, 'SUPPORT');
         owner2PetId = await addPet(owner2);
         strangerPetId = await addPet(fx.stranger);
     });
@@ -95,6 +94,7 @@ describe('Device access: roles, claiming, support grant, history (e2e)', () => {
         const extra = [admin?.id, support?.id, owner2?.id].filter(Boolean);
         await dataSource.query('DELETE FROM pets WHERE owner_id = ANY($1)', [extra]);
         await dataSource.query('DELETE FROM sessions WHERE user_id = ANY($1)', [extra]);
+        await dataSource.query('DELETE FROM device_access_logs WHERE actor_user_id = ANY($1)', [extra]);
         await dataSource.query('DELETE FROM users WHERE id = ANY($1)', [extra]);
         await app.close();
     });
@@ -324,23 +324,27 @@ describe('Device access: roles, claiming, support grant, history (e2e)', () => {
 
     describe('support: status without coordinates; coordinates only with an owner grant', () => {
         it('without a grant: status yes, coordinates no, no preset commands', async () => {
-            const status = await request(server()).get(`/devices/${trackerId}/status`).set(auth(support)).expect(200);
-            expect(status.body).toHaveProperty('online');
-            expect(status.body).not.toHaveProperty('latitude');
-            await request(server()).get(`/devices/${trackerId}/position`).set(auth(support)).expect(403);
-            await request(server()).get(`/devices/${trackerId}/track`).query(dayRange()).set(auth(support)).expect(403);
-            await request(server()).post(`/devices/${trackerId}/commands`).set(auth(support)).send({ type: 'START_WALK' }).expect(403);
+            const dev = await request(server()).get(`/admin/fleet/${trackerId}`).set(auth(support)).expect(200);
+            expect(dev.body.status).toHaveProperty('online');
+            expect(dev.body).toMatchObject({ relation: 'STAFF', canSeePositions: false, lastPoint: null });
+            expect(dev.body.externalId).not.toBe(trackerExternalId);
+            await request(server()).get(`/admin/fleet/${trackerId}/track`).query(dayRange()).set(auth(support)).expect(403);
+            await request(server()).get(`/admin/fleet/${trackerId}/positions`).query(dayRange()).set(auth(support)).expect(403);
+            await request(server()).get(`/admin/fleet/${trackerId}/positions.csv`).query(dayRange()).set(auth(support)).expect(403);
+            await request(server()).post(`/admin/fleet/${trackerId}/commands`).set(auth(support)).send({ type: 'START_WALK' }).expect(403);
             await request(server())
-                .post(`/devices/${trackerId}/commands`)
+                .post(`/admin/fleet/${trackerId}/commands`)
                 .set(auth(support))
                 .send({ type: 'CUSTOM', text: 'RCONF,1' })
                 .expect(403);
-            await request(server()).get(`/devices/${trackerId}/position`).set(auth(admin)).expect(403);
+            await request(server()).get(`/admin/fleet/${trackerId}/track`).query(dayRange()).set(auth(admin)).expect(403);
+            // Staff tokens never open the member device API.
+            await request(server()).get(`/devices/${trackerId}/status`).set(auth(support)).expect(403);
         });
 
         it('admin may send a service (custom) command but cannot manage the owner’s device', async () => {
             await request(server())
-                .post(`/devices/${trackerId}/commands`)
+                .post(`/admin/fleet/${trackerId}/commands`)
                 .set(auth(admin))
                 .send({ type: 'CUSTOM', text: 'RCONF,1' })
                 .expect(201);
@@ -361,8 +365,10 @@ describe('Device access: roles, claiming, support grant, history (e2e)', () => {
             expect(hours).toBeGreaterThan(23.9);
             expect(hours).toBeLessThan(24.1);
 
-            await request(server()).get(`/devices/${trackerId}/position`).set(auth(support)).expect(200);
-            const track = await request(server()).get(`/devices/${trackerId}/track`).query(dayRange()).set(auth(support)).expect(200);
+            const dev = await request(server()).get(`/admin/fleet/${trackerId}`).set(auth(support)).expect(200);
+            expect(dev.body.canSeePositions).toBe(true);
+            expect(dev.body.lastPoint).toHaveProperty('latitude');
+            const track = await request(server()).get(`/admin/fleet/${trackerId}/track`).query(dayRange()).set(auth(support)).expect(200);
             expect(track.body.points.length).toBeGreaterThan(0);
             // The owner's own reads are not audited.
             await request(server()).get(`/devices/${trackerId}/position`).set(auth(fx.owner)).expect(200);
@@ -377,17 +383,17 @@ describe('Device access: roles, claiming, support grant, history (e2e)', () => {
 
         it('the owner revokes early → 403 again', async () => {
             await request(server()).delete(`/devices/${trackerId}/support-access`).set(auth(fx.owner)).expect(204);
-            await request(server()).get(`/devices/${trackerId}/position`).set(auth(support)).expect(403);
+            await request(server()).get(`/admin/fleet/${trackerId}/track`).query(dayRange()).set(auth(support)).expect(403);
         });
 
         it('a grant expires by itself', async () => {
             await request(server()).post(`/devices/${trackerId}/support-access`).set(auth(fx.owner)).send({ hours: 1 }).expect(201);
-            await request(server()).get(`/devices/${trackerId}/position`).set(auth(support)).expect(200);
+            await request(server()).get(`/admin/fleet/${trackerId}/track`).query(dayRange()).set(auth(support)).expect(200);
             await dataSource.query(
                 "UPDATE device_support_grants SET expires_at = now() - interval '1 minute' WHERE device_id = $1 AND revoked_at IS NULL",
                 [trackerId],
             );
-            await request(server()).get(`/devices/${trackerId}/position`).set(auth(support)).expect(403);
+            await request(server()).get(`/admin/fleet/${trackerId}/track`).query(dayRange()).set(auth(support)).expect(403);
             const grants = await request(server()).get(`/devices/${trackerId}/support-access`).set(auth(fx.owner)).expect(200);
             expect(grants.body.every((g: { active: boolean }) => !g.active)).toBe(true);
         });
@@ -458,7 +464,7 @@ describe('Device access: roles, claiming, support grant, history (e2e)', () => {
             expect(res.body.claimCode).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
             newCode = res.body.claimCode;
             await request(server()).get(`/devices/${trackerId}/status`).set(auth(fx.owner)).expect(403);
-            await request(server()).get(`/devices/${trackerId}/position`).set(auth(support)).expect(403);
+            await request(server()).get(`/admin/fleet/${trackerId}/track`).query(dayRange()).set(auth(support)).expect(403);
         });
 
         it('a new owner claims it and does not see the previous owner’s points', async () => {

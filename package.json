@@ -5,7 +5,8 @@
   "main": "index.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
-    "devices": "pnpm --filter api devices"
+    "devices": "pnpm --filter api devices",
+    "admin": "pnpm --filter api admin"
   },
   "keywords": [],
   "author": "",

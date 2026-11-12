@@ -1,4 +1,4 @@
-import { Injectable, ConflictException, UnauthorizedException } from '@nestjs/common';
+import { Injectable, ConflictException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { JwtService } from '@nestjs/jwt';
@@ -8,6 +8,11 @@ import { User } from './entities/user.entity';
 import { Session } from './entities/session.entity';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
+import { isMemberAccount, isStaffAccount, STAFF_TOKEN_KIND } from './account';
+
+export type AccountKind = 'member' | 'staff';
+
+const BAD_CREDENTIALS = 'Невірний email або пароль';
 
 @Injectable()
 export class AuthService {
@@ -39,23 +44,40 @@ export class AuthService {
         return this.createSession(user);
     }
 
+    /** /login: members only. A staff account gets a hint to use the admin page instead. */
     async login(dto: LoginDto) {
+        const user = await this.checkPassword(dto);
+        if (isStaffAccount(user)) {
+            throw new ForbiddenException('Це акаунт адміністрації — увійдіть на сторінці /admin');
+        }
+        if (!isMemberAccount(user)) throw new UnauthorizedException(BAD_CREDENTIALS);
+        return this.createSession(user);
+    }
+
+    /** /admin/auth/login: staff only; a member gets the same answer as a wrong password. */
+    async loginStaff(dto: LoginDto) {
+        const user = await this.checkPassword(dto);
+        if (!isStaffAccount(user)) throw new UnauthorizedException(BAD_CREDENTIALS);
+        return this.createSession(user);
+    }
+
+    private async checkPassword(dto: LoginDto): Promise<User> {
         const user = await this.userRepository.findOne({
             where: { email: dto.email },
         });
-        if (!user) {
-            throw new UnauthorizedException('Невірний email або пароль');
+        // A staff account whose invite is not accepted yet has no password (empty hash).
+        if (!user || !user.passwordHash) {
+            throw new UnauthorizedException(BAD_CREDENTIALS);
         }
 
         const isPasswordValid = await bcrypt.compare(dto.password, user.passwordHash);
         if (!isPasswordValid) {
-            throw new UnauthorizedException('Невірний email або пароль');
+            throw new UnauthorizedException(BAD_CREDENTIALS);
         }
-
-        return this.createSession(user);
+        return user;
     }
 
-    async refresh(refreshToken: string) {
+    async refresh(refreshToken: string, kind: AccountKind = 'member') {
         const sessions = await this.sessionRepository.find({
             where: { userId: undefined },
             relations: ['user'],
@@ -75,12 +97,22 @@ export class AuthService {
             throw new UnauthorizedException('Недійсний або протухлий refresh token');
         }
 
+        // A refresh token never turns into a token of the other account kind.
+        const user = validSession.user;
+        const ok = kind === 'staff' ? isStaffAccount(user) : isMemberAccount(user);
+        if (!ok) throw new UnauthorizedException('Недійсний або протухлий refresh token');
+
         await this.sessionRepository.delete(validSession.id);
-        return this.createSession(validSession.user);
+        return this.createSession(user);
     }
 
-    private async createSession(user: User) {
-        const payload = { sub: user.id, email: user.email, role: user.role };
+    async createSession(user: User) {
+        const payload = {
+            sub: user.id,
+            email: user.email,
+            role: user.role,
+            ...(isStaffAccount(user) && { kind: STAFF_TOKEN_KIND }),
+        };
 
         const accessToken = this.jwtService.sign(payload);
         const refreshToken = this.jwtService.sign(payload, {

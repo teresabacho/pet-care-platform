@@ -3,10 +3,11 @@ export enum UserRole {
     CARETAKER = 'CARETAKER',
 }
 
-// Platform staff role, separate from UserRole (which anyone picks at sign-up).
-// Set only through the devices CLI (`pnpm devices promote`), never via the API.
-// ADMIN — device catalog, free devices, custom tracker commands; SUPPORT — technical
-// device status. Neither sees coordinates without an active owner grant.
+// Platform staff role ([L]). A staff account is a separate kind of account: users.role is NULL
+// (never OWNER / CARETAKER, no pets, bookings or services). Created only by an invite from the
+// admin CLI (`pnpm admin invite`), signs in only on /admin. ADMIN — admin panel, own research
+// devices like in Traccar, device catalog, custom tracker commands; SUPPORT — technical device
+// status. Neither sees coordinates of other people's devices without an active owner grant.
 export enum PlatformRole {
     ADMIN = 'ADMIN',
     SUPPORT = 'SUPPORT',
@@ -374,3 +375,4 @@ export const HOME_CONDITION_CONFLICTS: ReadonlyArray<readonly [HomeCondition, Ho
 ];
 
 export * from './templates';export * from './devices';
+export * from './admin';
