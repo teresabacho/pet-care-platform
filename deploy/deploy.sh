@@ -36,6 +36,11 @@ if ! "${SSH[@]}" "test -s $APP_DIR/app-secrets"; then
     echo "no $APP_DIR/app-secrets on the server yet: run deploy/init-secrets.sh there first" >&2
     exit 1
 fi
+# MinIO keys were added later (OI-070): an older app-secrets needs init-secrets.sh once more.
+if ! "${SSH[@]}" "grep -q '^MINIO_ROOT_PASSWORD=' $APP_DIR/app-secrets"; then
+    echo "no MinIO keys in $APP_DIR/app-secrets yet: run deploy/init-secrets.sh there again (it only adds them)" >&2
+    exit 1
+fi
 
 echo "shipping image..."
 docker save petcare-api:latest | gzip -1 | "${SSH[@]}" 'gunzip | docker load'
@@ -51,5 +56,7 @@ if [ "${SKIP_WEB:-0}" != "1" ]; then
 fi
 "${SSH[@]}" "echo 'PUBLIC_HOST=$PUBLIC_HOST' > $APP_DIR/host.conf && echo 'FRONTEND_URL=https://$PUBLIC_HOST' >> $APP_DIR/host.conf \
     && echo 'RECEIVER_FORWARD_TRACCAR_HOST=$FORWARD_TRACCAR_HOST' >> $APP_DIR/host.conf \
+    && echo 'S3_PUBLIC_ENDPOINT=https://$PUBLIC_HOST' >> $APP_DIR/host.conf \
+    && echo 'S3_PUBLIC_URL_BASE=https://$PUBLIC_HOST/pet-care-public' >> $APP_DIR/host.conf \
     && chown -R petcare:petcare $APP_DIR && cd $APP_DIR && docker compose up -d --remove-orphans && docker image prune -f >/dev/null \
     && docker compose ps --format 'table {{.Service}}\t{{.State}}'"

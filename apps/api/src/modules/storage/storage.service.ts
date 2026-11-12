@@ -21,6 +21,8 @@ import type {
 export class StorageService implements OnModuleDestroy {
   private readonly logger = new Logger(StorageService.name);
   private readonly client: S3Client;
+  /** Signs presigned URLs for the public address (same as `client` when not set). */
+  private readonly presignClient: S3Client;
   private readonly cfg: S3Config;
 
   constructor(private readonly configService: ConfigService) {
@@ -30,19 +32,26 @@ export class StorageService implements OnModuleDestroy {
     }
     this.cfg = cfg;
 
-    this.client = new S3Client({
-      endpoint: cfg.endpoint,
-      region: cfg.region,
-      credentials: {
-        accessKeyId: cfg.accessKey,
-        secretAccessKey: cfg.secretKey,
-      },
-      forcePathStyle: cfg.forcePathStyle,
-    });
+    const makeClient = (endpoint: string): S3Client =>
+      new S3Client({
+        endpoint,
+        region: cfg.region,
+        credentials: {
+          accessKeyId: cfg.accessKey,
+          secretAccessKey: cfg.secretKey,
+        },
+        forcePathStyle: cfg.forcePathStyle,
+      });
+    this.client = makeClient(cfg.endpoint);
+    this.presignClient =
+      cfg.publicEndpoint === cfg.endpoint
+        ? this.client
+        : makeClient(cfg.publicEndpoint);
   }
 
   onModuleDestroy(): void {
     this.client.destroy();
+    if (this.presignClient !== this.client) this.presignClient.destroy();
   }
 
   resolveBucket(kind: S3BucketKind): string {
@@ -137,7 +146,7 @@ export class StorageService implements OnModuleDestroy {
       Key: key,
       ContentType: contentType,
     });
-    return getSignedUrl(this.client, command, { expiresIn: ttlSeconds });
+    return getSignedUrl(this.presignClient, command, { expiresIn: ttlSeconds });
   }
 
   async getPresignedDownloadUrl(
@@ -147,7 +156,7 @@ export class StorageService implements OnModuleDestroy {
   ): Promise<string> {
     const bucket = this.resolveBucket(kind);
     const command = new GetObjectCommand({ Bucket: bucket, Key: key });
-    return getSignedUrl(this.client, command, { expiresIn: ttlSeconds });
+    return getSignedUrl(this.presignClient, command, { expiresIn: ttlSeconds });
   }
 
   async objectExists(kind: S3BucketKind, key: string): Promise<boolean> {
