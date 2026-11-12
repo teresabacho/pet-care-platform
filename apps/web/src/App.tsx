@@ -24,7 +24,16 @@ import DevicesPage from './pages/DevicesPage'
 import DeviceDetailPage from './pages/DeviceDetailPage'
 import AddTrackerPage from './pages/AddTrackerPage'
 import AddPhonePage from './pages/AddPhonePage'
-import AdminDevicesPage from './pages/AdminDevicesPage'
+import AdminLayout from './pages/admin/AdminLayout'
+import AdminLoginPage from './pages/admin/AdminLoginPage'
+import AdminInvitePage from './pages/admin/AdminInvitePage'
+import AdminMapPage from './pages/admin/AdminMapPage'
+import AdminDevicePage from './pages/admin/AdminDevicePage'
+import AdminOthersPage from './pages/admin/AdminOthersPage'
+import AdminEventsPage from './pages/admin/AdminEventsPage'
+import AdminCatalogPage from './pages/admin/AdminCatalogPage'
+import AdminUsersPage from './pages/admin/AdminUsersPage'
+import AdminUserPage from './pages/admin/AdminUserPage'
 
 export default function App() {
   return (
@@ -32,6 +41,19 @@ export default function App() {
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
+        {/* Admin panel ([L]): own sign-in, own layout and menu, staff session only. */}
+        <Route path="/admin" element={<AdminLoginPage />} />
+        <Route path="/admin/invite/:token" element={<AdminInvitePage />} />
+        <Route path="/admin" element={<AdminLayout />}>
+          <Route path="map" element={<AdminMapPage />} />
+          <Route path="devices/:id" element={<AdminDevicePage />} />
+          <Route path="others" element={<AdminOthersPage />} />
+          <Route path="events" element={<AdminEventsPage />} />
+          <Route path="catalog" element={<AdminCatalogPage />} />
+          <Route path="users" element={<AdminUsersPage />} />
+          <Route path="users/:id" element={<AdminUserPage />} />
+          <Route path="*" element={<Navigate to="/admin/map" replace />} />
+        </Route>
         {/* Wizard має власний WizardHeader — поза Layout, щоб не було двох хедерів */}
         <Route element={<ProtectedRoute />}>
           <Route
@@ -63,7 +85,6 @@ export default function App() {
             <Route path="/devices/add" element={<AddTrackerPage />} />
             <Route path="/devices/add-phone" element={<AddPhonePage />} />
             <Route path="/devices/:id" element={<DeviceDetailPage />} />
-            <Route path="/admin/devices" element={<AdminDevicesPage />} />
             <Route
               path="/settings/caretaker-profile"
               element={<CaretakerProfileDashboard />}

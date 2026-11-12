@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Loader2, PawPrint } from 'lucide-react'
+import axios from 'axios'
 import { authService } from '../services/auth.service'
 import { useAuthStore } from '../store/authStore'
 import AuthHeader from '../components/layout/AuthHeader'
@@ -34,8 +35,13 @@ export default function LoginPage() {
       const user = await authService.getMe()
       setUser(user)
       navigate('/')
-    } catch {
-      setError('Невірний email або пароль')
+    } catch (err) {
+      // A staff account is told where it signs in instead ([L]).
+      setError(
+        axios.isAxiosError(err) && err.response?.status === 403
+          ? 'Це акаунт адміністрації — увійдіть на сторінці /admin'
+          : 'Невірний email або пароль',
+      )
     } finally {
       setIsLoading(false)
     }
