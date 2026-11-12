@@ -229,6 +229,16 @@ export default function BookingTrackingPage() {
     return base
   }, [selectedSegmentId, pointsBySegment, livePoints, activeSegment])
 
+  // Source of the newest live point: shows the owner whether the map follows the pet's tracker
+  // or the caretaker's phone.
+  const lastSource = livePoints[livePoints.length - 1]?.source
+  const liveSourceLabel =
+    lastSource === 'TRACKER'
+      ? 'трекер тварини'
+      : lastSource === 'PHONE'
+        ? 'телефон доглядальника'
+        : null
+
   // ── Map init ───────────────────────────────────────────────────────────
   useEffect(() => {
     if (loading || !booking || !session) return
@@ -440,6 +450,7 @@ export default function BookingTrackingPage() {
             {selectedIsActive && (
               <span className="ml-auto text-[11px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
                 наживо
+                {liveSourceLabel && ` · ${liveSourceLabel}`}
               </span>
             )}
           </div>

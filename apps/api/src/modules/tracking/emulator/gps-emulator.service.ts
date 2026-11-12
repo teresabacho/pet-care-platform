@@ -109,27 +109,16 @@ export class GpsEmulatorService {
                 this.stop(sessionId);
                 return;
             }
-            await this.tracking.bufferPoint(
-                {
-                    sessionId,
-                    lat: point.lat,
-                    lng: point.lng,
-                    altitude: point.altitude,
-                    speed: point.speed,
-                    timestamp,
-                },
-                active.walkSegmentId,
-            );
-            this.gateway.server
-                .to(`session:${sessionId}`)
-                .emit('tracking:live-point', {
-                    lat: point.lat,
-                    lng: point.lng,
-                    altitude: point.altitude ?? null,
-                    speed: point.speed ?? null,
-                    timestamp,
-                    walkSegmentId: active.walkSegmentId,
-                });
+            await this.gateway.publishPoint({
+                sessionId,
+                walkSegmentId: active.walkSegmentId,
+                lat: point.lat,
+                lng: point.lng,
+                altitude: point.altitude,
+                speed: point.speed,
+                timestamp,
+                source: 'BROWSER',
+            });
         } catch (err) {
             this.logger.warn(
                 `GPS emulator tick failed for ${sessionId}: ${(err as Error).message}`,

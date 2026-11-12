@@ -111,9 +111,11 @@ export class TrackingService {
         }));
     }
 
-    // Called by the WebSocket gateway and the in-app emulator: buffer a point in Redis
-    bufferPoint(dto: SendPointDto, walkSegmentId: string | null): Promise<void> {
+    // Called by TrackingGateway.publishPoint (WebSocket, in-app emulator, receiver devices): buffer a point in Redis.
+    // `id` is optional: device points pass a stable id so a repeated receiver row is not stored twice.
+    bufferPoint(dto: SendPointDto & { id?: string }, walkSegmentId: string | null): Promise<void> {
         return this.pointBuffer.push({
+            id: dto.id,
             sessionId: dto.sessionId,
             walkSegmentId,
             lat: dto.lat,

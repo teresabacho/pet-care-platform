@@ -12,6 +12,9 @@ import { AuthModule } from '../auth/auth.module';
 import { GpsEmulatorService } from './emulator/gps-emulator.service';
 import { PointBufferService } from './point-buffer.service';
 import { TrackingAccessModule } from './access/tracking-access.module';
+import { DeviceFeedService } from './devices/device-feed.service';
+import { DeviceWalkResolver } from './devices/device-walk.resolver';
+import { DevicePositionsListener } from './devices/device-positions.listener';
 
 @Module({
     imports: [
@@ -27,6 +30,10 @@ import { TrackingAccessModule } from './access/tracking-access.module';
         TrackingRepository,
         PointBufferService,
         GpsEmulatorService,
+        // Receiver devices → live walk ([J]): listens to devices.positions-received.
+        DeviceFeedService,
+        DeviceWalkResolver,
+        DevicePositionsListener,
     ],
     exports: [TrackingService, GpsEmulatorService],
 })
