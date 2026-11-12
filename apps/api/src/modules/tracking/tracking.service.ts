@@ -7,7 +7,7 @@ import {WalkSegment} from './entities/walk-segment.entity';
 import {SendPointDto} from './dto/send-point.dto';
 import {PointBufferService} from './point-buffer.service';
 import {TrackingAccessService} from './access/tracking-access.service';
-import {TrackingSessionStatus, WalkSegmentStatus} from '@pet-care/shared';
+import {TrackingSessionStatus, TrackPointSource, WalkSegmentStatus} from '@pet-care/shared';
 
 @Injectable()
 export class TrackingService {
@@ -34,8 +34,8 @@ export class TrackingService {
 
         const openSegments = await this.trackingRepository.findActiveSegmentsBySessionId(session.id);
         for (const segment of openSegments) {
-            const distance = await this.trackingRepository.computeSegmentDistance(segment.id);
-            await this.trackingRepository.completeSegment(segment.id, distance);
+            const distances = await this.trackingRepository.computeSegmentDistances(segment.id);
+            await this.trackingRepository.completeSegment(segment.id, distances);
         }
 
         await this.trackingRepository.updateSessionStatus(session.id, TrackingSessionStatus.COMPLETED, new Date());
@@ -70,8 +70,8 @@ export class TrackingService {
         // that are still in Redis. Waits for a concurrent interval flush to finish.
         await this.pointBuffer.flushSession(segment.sessionId);
 
-        const distance = await this.trackingRepository.computeSegmentDistance(segmentId);
-        await this.trackingRepository.completeSegment(segmentId, distance);
+        const distances = await this.trackingRepository.computeSegmentDistances(segmentId);
+        await this.trackingRepository.completeSegment(segmentId, distances);
         return this.trackingRepository.findSegmentById(segmentId) as Promise<WalkSegment>;
     }
 
@@ -96,6 +96,7 @@ export class TrackingService {
         altitude: number | null;
         speed: number | null;
         timestamp: Date;
+        source: TrackPointSource;
     }>> {
         await this.access.assertSessionParticipant(sessionId, userId);
         const points = await this.trackingRepository.findPointsBySessionId(sessionId, segmentId);
@@ -108,12 +109,17 @@ export class TrackingService {
             altitude: p.altitude,
             speed: p.speed,
             timestamp: p.timestamp,
+            source: p.source,
         }));
     }
 
     // Called by TrackingGateway.publishPoint (WebSocket, in-app emulator, receiver devices): buffer a point in Redis.
     // `id` is optional: device points pass a stable id so a repeated receiver row is not stored twice.
-    bufferPoint(dto: SendPointDto & { id?: string }, walkSegmentId: string | null): Promise<void> {
+    bufferPoint(
+        dto: SendPointDto & { id?: string },
+        walkSegmentId: string | null,
+        source: TrackPointSource,
+    ): Promise<void> {
         return this.pointBuffer.push({
             id: dto.id,
             sessionId: dto.sessionId,
@@ -123,6 +129,7 @@ export class TrackingService {
             altitude: dto.altitude ?? null,
             speed: dto.speed ?? null,
             timestamp: dto.timestamp,
+            source,
         });
     }
 

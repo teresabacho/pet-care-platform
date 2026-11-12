@@ -4,6 +4,7 @@ import type {
   TrackingSessionStatus,
   ToiletEventDto,
   CreateToiletEventRequest,
+  TrackPointSource,
 } from '@pet-care/shared'
 
 export interface TrackingSession {
@@ -21,7 +22,12 @@ export interface WalkSegment {
   status: WalkSegmentStatus
   startedAt: string
   endedAt: string | null
+  // Length of the main source's line (set when the walk ends).
   distanceMeters: number | null
+  // Which source counts as the walk: tracker > phone > browser (set when the walk ends).
+  mainSource?: TrackPointSource | null
+  // Length of every source's line in meters (set when the walk ends).
+  distanceBySource?: Partial<Record<TrackPointSource, number>> | null
 }
 
 export interface TrackPoint {
@@ -33,6 +39,7 @@ export interface TrackPoint {
   altitude: number | null
   speed: number | null
   timestamp: string
+  source: TrackPointSource
 }
 
 export const trackingService = {

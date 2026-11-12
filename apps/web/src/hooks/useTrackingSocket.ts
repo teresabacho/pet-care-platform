@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { io, Socket } from 'socket.io-client'
+import type { TrackPointSource } from '@pet-care/shared'
 import { useAuthStore } from '../store/authStore'
 import { socketTarget } from '../lib/api-config'
 
@@ -12,8 +13,8 @@ export interface LivePoint {
   speed: number | null
   timestamp: string
   walkSegmentId: string | null
-  // Where the point came from: pet's tracker, caretaker's phone, or the browser/emulator.
-  source?: 'TRACKER' | 'PHONE' | 'BROWSER'
+  // Which line the point belongs to: pet's tracker, caretaker's phone, or browser/emulator.
+  source: TrackPointSource
 }
 
 interface UseTrackingSocketOptions {

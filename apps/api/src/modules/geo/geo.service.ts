@@ -1,3 +1,4 @@
+import { pickMainSource, TrackPointSource } from '@pet-care/shared';
 import { createHash } from 'crypto';
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -75,9 +76,16 @@ export class GeoService {
         return this.geoRepository.isPointInsideGeofence(lat, lng, sessionId);
     }
 
+    // Stats, route and deviation describe the walk's main source only (tracker > phone > browser,
+    // pickMainSource): a tracker and a phone on the same walk are two lines, not one.
+    private async mainSource(segmentId: string): Promise<TrackPointSource | null> {
+        return pickMainSource(await this.geoRepository.countPointsBySource(segmentId));
+    }
+
     async getWalkStats(segmentId: string, userId: string) {
         await this.access.assertSegmentParticipant(segmentId, userId);
-        return this.geoRepository.getWalkStats(segmentId);
+        const source = await this.mainSource(segmentId);
+        return { ...(await this.geoRepository.getWalkStats(segmentId, source)), source };
     }
 
     async getSessionStats(sessionId: string, userId: string) {
@@ -87,7 +95,7 @@ export class GeoService {
 
     async getRouteGeoJSON(segmentId: string, userId: string) {
         await this.access.assertSegmentParticipant(segmentId, userId);
-        return this.geoRepository.getRouteGeoJSON(segmentId);
+        return this.geoRepository.getRouteGeoJSON(segmentId, await this.mainSource(segmentId));
     }
 
     async getMaxDeviation(
@@ -102,7 +110,11 @@ export class GeoService {
         if (!geofence || geofence.sessionId !== segment.sessionId) {
             throw new NotFoundException('Геозону не знайдено');
         }
-        const maxDeviationMeters = await this.geoRepository.getMaxDeviation(segmentId, geofenceId);
+        const maxDeviationMeters = await this.geoRepository.getMaxDeviation(
+            segmentId,
+            geofenceId,
+            await this.mainSource(segmentId),
+        );
         return { maxDeviationMeters };
     }
 }

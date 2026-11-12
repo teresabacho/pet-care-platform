@@ -11,9 +11,8 @@ import { SendPointDto } from './dto/send-point.dto';
 import { SubscribeDto } from './dto/subscribe.dto';
 import { TrackingAccessService, TrackingPrincipal } from './access/tracking-access.service';
 import { wsCorsOptions } from '../../common/ws-cors';
-import { TrackingSessionStatus } from '@pet-care/shared';
+import { TrackingSessionStatus, TrackPointSource } from '@pet-care/shared';
 import { DeviceFeedService } from './devices/device-feed.service';
-import { PointSource } from './devices/device-walk.policy';
 
 /** One point on its way to the buffer and the live map, whatever its source. */
 export interface LivePointInput {
@@ -26,7 +25,7 @@ export interface LivePointInput {
     altitude?: number;
     speed?: number;
     timestamp: string;
-    source: PointSource;
+    source: TrackPointSource;
 }
 
 interface TrackingSocket extends Socket {
@@ -110,13 +109,18 @@ export class TrackingGateway implements OnGatewayConnection {
             throw new WsException('Tracking session not active');
         }
 
-        // A tracker / phone linked to this walk reported within the last couple of minutes:
-        // its points win, a second track from the browser would only zigzag the map.
+        // A tracker / phone of this walk reported within the last couple of minutes: browser points
+        // are a fallback for walks without devices (in practice the emulator, or the caretaker's own
+        // phone a second time), so they are not stored as a third line next to real devices.
         const device = await this.deviceFeed.current(dto.sessionId);
         if (device) return { ok: true, skipped: device };
 
         const activeSegment = await this.trackingService.findActiveSegmentBySessionId(dto.sessionId);
-        await this.publishPoint({ ...dto, walkSegmentId: activeSegment?.id ?? null, source: 'BROWSER' });
+        await this.publishPoint({
+            ...dto,
+            walkSegmentId: activeSegment?.id ?? null,
+            source: TrackPointSource.BROWSER,
+        });
         return { ok: true };
     }
 
@@ -137,6 +141,7 @@ export class TrackingGateway implements OnGatewayConnection {
                 timestamp: p.timestamp,
             },
             p.walkSegmentId,
+            p.source,
         );
 
         const room = this.server.to(`session:${p.sessionId}`);

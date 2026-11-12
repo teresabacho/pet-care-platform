@@ -1,13 +1,14 @@
 import { createHash } from 'crypto';
-import { DeviceType } from '@pet-care/shared';
+import { DeviceType, TrackPointSource } from '@pet-care/shared';
+
+/** Sources that come from a registered device (not the browser / emulator). */
+export type DeviceSource = TrackPointSource.TRACKER | TrackPointSource.PHONE;
 
 /**
- * Where a point of a live walk came from.
- * BROWSER = `tracking:send-point` over WebSocket (GPS emulator CLI, in-app emulator, a future web client).
+ * How long browser points stay off after a device's last point in a walk. Longer than MT710
+ * walk mode (10–60 s) and Traccar Client intervals, short enough that a dead device hands over
+ * to the emulator / browser fallback within two minutes.
  */
-export type PointSource = 'TRACKER' | 'PHONE' | 'BROWSER';
-
-/** How long a device "owns" a session after its last point. Shorter than any sane walk gap, longer than MT710 walk mode (10–60 s). */
 export const DEVICE_FEED_TTL_SECONDS = 120;
 
 /** 1 knot = 1852 m / 3600 s. device_positions keeps knots (Traccar convention), TrackPoint keeps m/s. */
@@ -39,6 +40,8 @@ export interface FeedingDevice {
  *   [K2] already lets the booking owner see the caretaker's phone during their active walk.
  * - Free catalog devices (no owner), inactive devices, trackers without a pet: nothing.
  *
+ * A tracker and a phone feed the same walk side by side: each is stored with its own
+ * TrackPointSource and drawn as its own line.
  * `candidates` must already be filtered by the SQL rules (see DeviceWalkResolver).
  */
 export function chooseWalkTargets(device: FeedingDevice, candidates: WalkCandidate[]): WalkCandidate[] {
@@ -52,35 +55,10 @@ export function chooseWalkTargets(device: FeedingDevice, candidates: WalkCandida
     return [];
 }
 
-/**
- * Source priority per session: TRACKER > PHONE > BROWSER.
- * `current` is the source that fed the session within the last DEVICE_FEED_TTL_SECONDS (null = none).
- * The tracker is on the pet, so it is the truth about where the pet is; the phone is the
- * caretaker's position; browser points are the fallback when no device is reporting.
- */
-export function mayFeed(source: PointSource, current: PointSource | null): boolean {
-    return rank(source) >= rank(current);
-}
-
-function rank(source: PointSource | null): number {
-    switch (source) {
-        case 'TRACKER':
-            return 3;
-        case 'PHONE':
-            return 2;
-        case 'BROWSER':
-            return 1;
-        default:
-            return 0;
-    }
-}
-
-export type DeviceSource = Exclude<PointSource, 'BROWSER'>;
-
 /** Device type → point source. */
 export function sourceOf(type: DeviceType): DeviceSource | null {
-    if (type === DeviceType.TRACKER) return 'TRACKER';
-    if (type === DeviceType.PHONE) return 'PHONE';
+    if (type === DeviceType.TRACKER) return TrackPointSource.TRACKER;
+    if (type === DeviceType.PHONE) return TrackPointSource.PHONE;
     return null;
 }
 

@@ -2,7 +2,7 @@ import { Inject, Injectable, Logger, forwardRef } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TrackingService } from '../tracking.service';
 import { TrackingGateway } from '../tracking.gateway';
-import { WalkSegmentStatus } from '@pet-care/shared';
+import { TrackPointSource, WalkSegmentStatus } from '@pet-care/shared';
 
 interface ScenarioPoint {
     lat: number;
@@ -117,7 +117,7 @@ export class GpsEmulatorService {
                 altitude: point.altitude,
                 speed: point.speed,
                 timestamp,
-                source: 'BROWSER',
+                source: TrackPointSource.BROWSER,
             });
         } catch (err) {
             this.logger.warn(

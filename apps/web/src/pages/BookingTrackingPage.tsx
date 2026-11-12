@@ -13,6 +13,9 @@ import {
 import {
   BookingStatus,
   WalkSegmentStatus,
+  TrackPointSource,
+  TRACK_SOURCE_PRIORITY,
+  pickMainSource,
   type ToiletEventDto,
 } from '@pet-care/shared'
 import { Button } from '@/components/ui/button'
@@ -52,6 +55,52 @@ function formatDuration(startIso: string, endIso: string | null): string {
   const h = Math.floor(totalMin / 60)
   const m = totalMin % 60
   return m === 0 ? `${h} год` : `${h} год ${m} хв`
+}
+
+// One line per source: the tracker on the pet and the caretaker's phone are drawn side by side.
+const SOURCE_STYLE: Record<
+  TrackPointSource,
+  { label: string; mainLabel: string; color: string; dashArray?: string }
+> = {
+  [TrackPointSource.TRACKER]: {
+    label: 'Трекер тварини',
+    mainLabel: 'за трекером тварини',
+    color: 'hsl(221, 83%, 53%)',
+  },
+  [TrackPointSource.PHONE]: {
+    label: 'Телефон доглядальника',
+    mainLabel: 'за телефоном доглядальника',
+    color: 'hsl(25, 95%, 53%)',
+  },
+  [TrackPointSource.BROWSER]: {
+    label: 'Браузер / емулятор',
+    mainLabel: 'за браузером / емулятором',
+    color: 'hsl(240, 4%, 46%)',
+    dashArray: '6 6',
+  },
+}
+
+interface SourceLine {
+  source: TrackPointSource
+  points: Array<{ lat: number; lng: number }>
+  distanceMeters: number
+}
+
+// Haversine on the mean Earth radius — for walks still in progress. A finished walk shows the
+// server's PostGIS lengths (distanceBySource).
+function lineLength(points: Array<{ lat: number; lng: number }>): number {
+  const R = 6_371_008.8
+  const rad = (d: number) => (d * Math.PI) / 180
+  let total = 0
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]
+    const b = points[i]
+    const h =
+      Math.sin(rad(b.lat - a.lat) / 2) ** 2 +
+      Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2
+    total += 2 * R * Math.asin(Math.sqrt(h))
+  }
+  return total
 }
 
 function formatDistance(meters: number | null): string {
@@ -218,26 +267,51 @@ export default function BookingTrackingPage() {
     return () => window.clearInterval(timer)
   }, [session, activeSegment])
 
-  // Точки для рендеру: кешовані з БД + live (тільки якщо обраний = активний)
-  const renderPoints = useMemo<Array<{ lat: number; lng: number }>>(() => {
+  // Точки для рендеру: кешовані з БД + live (тільки якщо обраний = активний),
+  // без повторів (polling перечитує точки, що вже прийшли наживо), по лінії на кожне джерело.
+  const sourceLines = useMemo<SourceLine[]>(() => {
     if (!selectedSegmentId) return []
-    const cached = pointsBySegment[selectedSegmentId] ?? []
-    const base = cached.map((p) => ({ lat: p.lat, lng: p.lng }))
-    if (activeSegment && selectedSegmentId === activeSegment.id) {
-      return [...base, ...livePoints.map((p) => ({ lat: p.lat, lng: p.lng }))]
+    const all: Array<{ lat: number; lng: number; timestamp: string; source: TrackPointSource }> = [
+      ...(pointsBySegment[selectedSegmentId] ?? []),
+    ]
+    if (activeSegment && selectedSegmentId === activeSegment.id) all.push(...livePoints)
+    const seen = new Set<string>()
+    const bySource = new Map<TrackPointSource, Array<{ lat: number; lng: number; t: number }>>()
+    for (const p of all) {
+      const source = p.source ?? TrackPointSource.BROWSER
+      const t = new Date(p.timestamp).getTime()
+      const key = `${source}|${t}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      const list = bySource.get(source) ?? []
+      list.push({ lat: p.lat, lng: p.lng, t })
+      bySource.set(source, list)
     }
-    return base
-  }, [selectedSegmentId, pointsBySegment, livePoints, activeSegment])
+    const stored = selectedSegment?.distanceBySource ?? null
+    return TRACK_SOURCE_PRIORITY.filter((s) => bySource.has(s)).map((source) => {
+      const points = bySource
+        .get(source)!
+        .sort((a, b) => a.t - b.t)
+        .map(({ lat, lng }) => ({ lat, lng }))
+      return { source, points, distanceMeters: stored?.[source] ?? lineLength(points) }
+    })
+  }, [selectedSegmentId, selectedSegment, pointsBySegment, livePoints, activeSegment])
 
-  // Source of the newest live point: shows the owner whether the map follows the pet's tracker
-  // or the caretaker's phone.
-  const lastSource = livePoints[livePoints.length - 1]?.source
-  const liveSourceLabel =
-    lastSource === 'TRACKER'
-      ? 'трекер тварини'
-      : lastSource === 'PHONE'
-        ? 'телефон доглядальника'
-        : null
+  // Основне джерело прогулянки (дистанція в підсумку): трекер, якщо є, інакше телефон.
+  const mainSource = useMemo<TrackPointSource | null>(
+    () =>
+      selectedSegment?.mainSource ??
+      pickMainSource(
+        Object.fromEntries(sourceLines.map((l) => [l.source, l.points.length])),
+      ),
+    [selectedSegment, sourceLines],
+  )
+  const mainLine = useMemo(
+    () => sourceLines.find((l) => l.source === mainSource) ?? null,
+    [sourceLines, mainSource],
+  )
+  const renderPoints = useMemo(() => mainLine?.points ?? [], [mainLine])
+  const totalPoints = sourceLines.reduce((n, l) => n + l.points.length, 0)
 
   // ── Map init ───────────────────────────────────────────────────────────
   useEffect(() => {
@@ -264,26 +338,41 @@ export default function BookingTrackingPage() {
       marker.current = null
     }
 
-    if (renderPoints.length === 0) {
+    if (totalPoints === 0) {
       // Порожньо — повертаємо мапу до приблизної локації доглядальника.
       mapInstance.current.setView(defaultCenter, 13)
       return
     }
 
-    const latLngs = renderPoints.map((p) => L.latLng(p.lat, p.lng))
-    L.polyline(latLngs, {
-      color: 'hsl(221, 83%, 53%)',
-      weight: 3,
-      opacity: 0.85,
-    }).addTo(trackLayer.current)
+    const bounds = L.latLngBounds([])
+    for (const line of sourceLines) {
+      const style = SOURCE_STYLE[line.source]
+      const latLngs = line.points.map((p) => L.latLng(p.lat, p.lng))
+      latLngs.forEach((ll) => bounds.extend(ll))
+      L.polyline(latLngs, {
+        color: style.color,
+        weight: line.source === mainSource ? 4 : 3,
+        opacity: 0.85,
+        dashArray: style.dashArray,
+      }).addTo(trackLayer.current)
+      // Кружечок — де зараз кожне джерело; маркер — на основному.
+      L.circleMarker(latLngs[latLngs.length - 1], {
+        radius: 5,
+        color: style.color,
+        fillColor: style.color,
+        fillOpacity: 1,
+      }).addTo(trackLayer.current)
+    }
 
-    const last = latLngs[latLngs.length - 1]
-    marker.current = L.marker(last).addTo(mapInstance.current)
-    mapInstance.current.fitBounds(L.latLngBounds(latLngs), {
+    if (renderPoints.length > 0) {
+      const last = renderPoints[renderPoints.length - 1]
+      marker.current = L.marker([last.lat, last.lng]).addTo(mapInstance.current)
+    }
+    mapInstance.current.fitBounds(bounds, {
       padding: [40, 40],
       maxZoom: 16,
     })
-  }, [renderPoints, defaultCenter])
+  }, [sourceLines, mainSource, renderPoints, totalPoints, defaultCenter])
 
   // ── Caretaker actions ─────────────────────────────────────────────────
   async function handleStartWalk() {
@@ -436,21 +525,25 @@ export default function BookingTrackingPage() {
               </p>
             </div>
             <div>
-              <p className="text-xs text-zinc-500">Дистанція</p>
+              <p className="text-xs text-zinc-500">
+                Дистанція
+                {mainSource && sourceLines.length > 1
+                  ? ` (${SOURCE_STYLE[mainSource].mainLabel})`
+                  : ''}
+              </p>
               <p className="text-sm font-medium text-zinc-900">
-                {formatDistance(selectedSegment.distanceMeters)}
+                {formatDistance(
+                  selectedSegment.distanceMeters ?? mainLine?.distanceMeters ?? null,
+                )}
               </p>
             </div>
             <div>
               <p className="text-xs text-zinc-500">Точок</p>
-              <p className="text-sm font-medium text-zinc-900">
-                {renderPoints.length}
-              </p>
+              <p className="text-sm font-medium text-zinc-900">{totalPoints}</p>
             </div>
             {selectedIsActive && (
               <span className="ml-auto text-[11px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
                 наживо
-                {liveSourceLabel && ` · ${liveSourceLabel}`}
               </span>
             )}
           </div>
@@ -462,9 +555,35 @@ export default function BookingTrackingPage() {
         )}
       </div>
 
-      <div className="rounded-lg overflow-hidden border border-zinc-200 mb-4">
+      <div className="rounded-lg overflow-hidden border border-zinc-200 mb-2">
         <div ref={mapRef} className="w-full h-[480px]" />
       </div>
+
+      {/* Легенда: окрема лінія й дистанція для кожного джерела */}
+      {sourceLines.length > 0 && (
+        <ul className="flex flex-wrap gap-x-5 gap-y-1 mb-4 text-xs text-zinc-700">
+          {sourceLines.map((line) => {
+            const style = SOURCE_STYLE[line.source]
+            return (
+              <li key={line.source} className="flex items-center gap-1.5">
+                <span
+                  className="inline-block w-5 h-1 rounded-full"
+                  style={{ backgroundColor: style.color }}
+                />
+                <span className="font-medium">{style.label}</span>
+                <span className="text-zinc-500">
+                  {formatDistance(line.distanceMeters)} · {line.points.length} точ.
+                </span>
+                {line.source === mainSource && sourceLines.length > 1 && (
+                  <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-zinc-100 text-zinc-600">
+                    основне
+                  </span>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
 
       {/* Caretaker control panel */}
       {isCaretaker && booking.status === BookingStatus.IN_PROGRESS && (
