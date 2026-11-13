@@ -124,6 +124,31 @@ def load_positions(device: str, start: datetime, end: datetime) -> Track:
     return Track(t=t, lat=lat, lon=lon, valid=valid, accuracy=acc, speed_kmh=speed, meta={"device": device})
 
 
+@dataclass
+class ToiletEvent:
+    t: float  # unix s
+    note: str
+
+    @property
+    def approximate(self) -> bool:
+        """Journal times marked «approx» (e.g. "somewhere before 21:15") are not exact."""
+        return "approx" in self.note.lower()
+
+
+def load_toilet_events(device: str, start: datetime, end: datetime) -> list[ToiletEvent]:
+    """`toilet_events` of `device` with start <= occurred_at < end (time and note only, no position)."""
+    if not _NAME_RE.match(device):
+        raise ValueError(f"bad device name: {device!r}")
+    sql = (
+        "COPY (SELECT extract(epoch FROM e.occurred_at), coalesce(e.note, '') "
+        "FROM toilet_events e JOIN devices d ON d.id = e.device_id "
+        f"WHERE d.name = '{device}' "
+        f"AND e.occurred_at >= '{start.isoformat()}'::timestamptz AND e.occurred_at < '{end.isoformat()}'::timestamptz "
+        "ORDER BY e.occurred_at) TO STDOUT WITH CSV"
+    )
+    return [ToiletEvent(float(r[0]), r[1]) for r in csv.reader(io.StringIO(_psql_copy(sql)))]
+
+
 def load_walk(spec: WalkSpec) -> Track:
     track = load_positions(spec.device, spec.start, spec.end)
     track.meta.update({"walk_id": spec.id, "kind": spec.kind})
