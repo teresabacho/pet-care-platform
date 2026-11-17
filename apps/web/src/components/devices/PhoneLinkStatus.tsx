@@ -50,7 +50,7 @@ export default function PhoneLinkStatus({ status, viewer, guideDeviceId, classNa
             </p>
             {caretaker ? (
               <p>
-                Перевірте Traccar Client: перемикач Service status увімкнено, є інтернет, геолокація дозволена
+                Перевірте Traccar Client: перемикач Continuous tracking увімкнено, є інтернет, геолокація дозволена
                 «Завжди», режим енергозбереження вимкнено.{' '}
                 {status.state === PhoneLinkState.NO_PHONE ? (
                   <Link to="/devices/add-phone" className="font-medium underline">
@@ -103,7 +103,7 @@ export default function PhoneLinkStatus({ status, viewer, guideDeviceId, classNa
 
       {caretaker && status.phones.length > 0 && !walk && status.state !== PhoneLinkState.SENDING && (
         <p className="text-xs text-muted-foreground">
-          Поза прогулянкою це нормально: увімкніть Service status у Traccar Client перед виходом.{' '}
+          Поза прогулянкою це нормально: увімкніть Continuous tracking у Traccar Client перед виходом.{' '}
           <Link to={guideHref} className="underline">
             Як налаштувати
           </Link>
