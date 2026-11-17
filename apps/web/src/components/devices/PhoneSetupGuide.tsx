@@ -210,7 +210,7 @@ export default function PhoneSetupGuide({ identifier }: { identifier: string | n
 
         <Step n={7} title="Перед прогулянкою — увімкніть, після — вимкніть">
           <p>
-            На головному екрані застосунку перемикач <Field>Service status</Field>: увімкніть його перед виходом, а
+            На головному екрані застосунку перемикач <Field>Continuous tracking</Field>: увімкніть його перед виходом, а
             після повернення вимкніть. Поки він увімкнений, телефон надсилає точки.
           </p>
           <p>
@@ -220,7 +220,7 @@ export default function PhoneSetupGuide({ identifier }: { identifier: string | n
 
         <Step n={8} title="Перевірте, що все працює">
           <p>
-            Увімкніть Service status і вийдіть надвір на 1–2 хвилини. На сторінці телефона на нашому сайті з’явиться
+            Увімкніть Continuous tracking і вийдіть надвір на 1–2 хвилини. На сторінці телефона на нашому сайті з’явиться
             «<b>на зв’язку</b>» і час останньої точки.
           </p>
           <ul className="flex list-disc flex-col gap-1 pl-5">
@@ -228,7 +228,7 @@ export default function PhoneSetupGuide({ identifier }: { identifier: string | n
               <b>На зв’язку</b> — сервер отримав повідомлення від телефона за останні 5 хвилин.
             </li>
             <li>
-              <b>Не на зв’язку</b> — понад 5 хвилин нічого не надходило: Service status вимкнено, немає інтернету або
+              <b>Не на зв’язку</b> — понад 5 хвилин нічого не надходило: Continuous tracking вимкнено, немає інтернету або
               телефон «приспав» застосунок (див. кроки 5–6).
             </li>
             <li>

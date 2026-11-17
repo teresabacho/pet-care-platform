@@ -349,7 +349,7 @@ export default function DeviceDetailPage() {
             ) : (
               <p className="text-sm text-muted-foreground">
                 Цей пристрій не приймає команд із сайту. На телефоні прогулянку вмикають і вимикають у застосунку
-                Traccar Client (перемикач «Service status»).
+                Traccar Client (перемикач «Continuous tracking»).
               </p>
             )}
           </Card>
