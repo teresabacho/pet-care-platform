@@ -8,7 +8,7 @@ import DeviceStatusBadges from '@/components/devices/DeviceStatusBadges'
 import { devicesService, type DeviceView } from '../services/devices.service'
 import { authService } from '../services/auth.service'
 import { useAuthStore } from '../store/authStore'
-import { RELATION_LABELS, TYPE_LABELS, deviceErrorMessage } from '@/lib/device-labels'
+import { RELATION_LABELS, TYPE_LABELS, deviceDisplayName, deviceErrorMessage } from '@/lib/device-labels'
 
 function DeviceRow({ device, status }: { device: DeviceView; status: DeviceStatusDto | undefined }) {
   const Icon = device.type === DeviceType.PHONE ? Smartphone : Radio
@@ -20,7 +20,7 @@ function DeviceRow({ device, status }: { device: DeviceView; status: DeviceStatu
         </div>
         <div className="min-w-0 flex-1 flex flex-col gap-1">
           <div className="flex items-baseline gap-2 min-w-0">
-            <span className="font-medium truncate">{device.name}</span>
+            <span className="font-medium truncate">{deviceDisplayName(device)}</span>
             <span className="text-xs text-muted-foreground shrink-0">
               {TYPE_LABELS[device.type]} · {device.number}
             </span>

@@ -235,6 +235,8 @@ export interface SharedDeviceDto {
     bookingId: string | null;
     canSeePositions: boolean;
     canSendCommands: boolean;
+    // BOOKING_OWNER only: first name of the caretaker whose phone it is (nothing else about them).
+    caretakerFirstName: string | null;
 }
 
 export interface DeviceTrackPointDto {

@@ -20,5 +20,6 @@ export function toSharedDevice(access: DeviceAccess): SharedDeviceDto {
         bookingId: access.bookingId,
         canSeePositions: access.actions.has(DeviceAction.VIEW_POSITIONS),
         canSendCommands: access.actions.has(DeviceAction.SEND_COMMAND),
+        caretakerFirstName: access.caretakerFirstName ?? null,
     };
 }

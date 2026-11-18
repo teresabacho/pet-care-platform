@@ -1,8 +1,9 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, MoreThan, Repository } from 'typeorm';
-import { DeviceType, PlatformRole, UserRole, WalkSegmentStatus } from '@pet-care/shared';
+import { DeviceAccessRelation, DeviceType, PlatformRole, UserRole, WalkSegmentStatus } from '@pet-care/shared';
 import { staffRoleOf } from '../../auth/account';
+import { User } from '../../auth/entities/user.entity';
 import { Device } from '../entities/device.entity';
 import { DeviceSupportGrant } from '../entities/device-support-grant.entity';
 import { Booking } from '../../bookings/entities/booking.entity';
@@ -25,6 +26,8 @@ export interface DeviceActor {
 
 export interface DeviceAccess extends DeviceAccessDecision {
     device: Device;
+    // First name of the phone's owner (the caretaker), loaded only when the pet owner views the phone.
+    caretakerFirstName?: string | null;
 }
 
 const FORBIDDEN: Record<DeviceAction, string> = {
@@ -76,7 +79,16 @@ export class DeviceAccessService {
         if (!isOwner && !facts.caretakerBooking) facts.ownerWalk = await this.findOwnerWalk(actor.id, device);
         if (!isOwner && staffRole) facts.supportGrant = await this.findActiveGrant(device, now);
         const decision = decideDeviceAccess(facts);
-        return decision ? { ...decision, device } : null;
+        if (!decision) return null;
+        if (decision.relation === DeviceAccessRelation.BOOKING_OWNER && device.userId) {
+            // Only the first name: no surname, e-mail or phone number reach the pet owner.
+            const caretaker = await this.devices.manager.findOne(User, {
+                where: { id: device.userId },
+                select: { id: true, firstName: true },
+            });
+            return { ...decision, device, caretakerFirstName: caretaker?.firstName?.trim() || null };
+        }
+        return { ...decision, device };
     }
 
     /**

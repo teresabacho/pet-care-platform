@@ -36,6 +36,8 @@ export interface DeviceView {
   canSendCommands: boolean
   /** Status panel (online, battery…): owner, caretaker during a booking, staff. */
   canSeeStatus: boolean
+  /** For the pet owner viewing a caretaker's phone: the caretaker's first name. */
+  caretakerFirstName: string | null
   isOwner: boolean
 }
 
@@ -54,6 +56,7 @@ export function fromOwned(d: DeviceDto): DeviceView {
     canSeePositions: true,
     canSendCommands: true,
     canSeeStatus: true,
+    caretakerFirstName: null,
     isOwner: true,
   }
 }
@@ -74,6 +77,7 @@ export function fromShared(d: SharedDeviceDto): DeviceView {
     canSendCommands: d.canSendCommands,
     // Matches the API policy: BOOKING_OWNER sees only positions during a walk.
     canSeeStatus: d.relation !== DeviceAccessRelation.BOOKING_OWNER,
+    caretakerFirstName: d.caretakerFirstName,
     isOwner: false,
   }
 }
