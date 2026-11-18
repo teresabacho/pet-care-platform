@@ -44,6 +44,34 @@ export class TrackQueryDto {
     maxPoints?: number;
 }
 
+export class WalkAnalysisQueryDto {
+    @ApiProperty({ example: '2026-11-10T22:00:00.000Z', description: 'Початок діапазону (ISO)' })
+    @Type(() => Date)
+    @IsDate()
+    from: Date;
+
+    @ApiProperty({ example: '2026-11-11T22:00:00.000Z', description: 'Кінець діапазону (ISO), не більше 26 год від початку' })
+    @Type(() => Date)
+    @IsDate()
+    to: Date;
+
+    @ApiPropertyOptional({ example: 10, minimum: 3, maximum: 50, description: 'Радіус зупинки, м (за замовчуванням 10)' })
+    @IsOptional()
+    @Type(() => Number)
+    @IsInt()
+    @Min(3)
+    @Max(50)
+    epsM?: number;
+
+    @ApiPropertyOptional({ example: 30, minimum: 10, maximum: 600, description: 'Мінімальна тривалість зупинки, с (за замовчуванням 30)' })
+    @IsOptional()
+    @Type(() => Number)
+    @IsInt()
+    @Min(10)
+    @Max(600)
+    minStopS?: number;
+}
+
 export class CreateDeviceModelDto implements CreateDeviceModelRequest {
     @ApiProperty({ example: 'Mictrack MT710' })
     @IsString()

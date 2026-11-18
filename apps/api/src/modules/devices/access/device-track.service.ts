@@ -49,6 +49,8 @@ interface Interval {
     to: Date;
 }
 
+export type AnalysisRow = { fix_time: Date; lat: number; lng: number; valid: boolean; accuracy: number | null };
+
 type PositionRow = { fix_time: Date; lat: number; lng: number; speed_knots: number | null; course: number | null };
 
 /**
@@ -124,6 +126,32 @@ export class DeviceTrackService {
             downsampled: rows.length < total,
             points: rows.map(toPoint),
         };
+    }
+
+    /**
+     * Every position in [from, to] the caller may see, unthinned, with the fields track cleaning
+     * needs (walk analysis [I]). Capped at `limit` rows (oldest first). Audited like the track.
+     */
+    async getAnalysisPoints(
+        access: DeviceAccess,
+        actor: DeviceActor,
+        from: Date,
+        to: Date,
+        limit: number,
+    ): Promise<AnalysisRow[]> {
+        const intervals = clip(access.scope.windows, from, to);
+        let rows: AnalysisRow[] = [];
+        if (intervals.length) {
+            const { where, params } = intervalSql(intervals, 2);
+            rows = (await this.dataSource.query(
+                `SELECT fix_time, ST_Y(geog::geometry) AS lat, ST_X(geog::geometry) AS lng, valid, accuracy
+                   FROM device_positions WHERE device_id = $1 AND (${where})
+                  ORDER BY fix_time LIMIT $${params.length + 2}`,
+                [access.device.id, ...params, limit],
+            )) as AnalysisRow[];
+        }
+        await this.audit(access, actor, DeviceAccessLogAction.TRACK, from, to, rows.length);
+        return rows;
     }
 
     /** Points table (Traccar "Route" report): chronological, paged. Same scope and audit rules as the track. */
@@ -239,7 +267,7 @@ export function clip(windows: TimeWindow[], from: Date, to: Date): Interval[] {
     return out;
 }
 
-function intervalSql(intervals: Interval[], firstParam: number): { where: string; params: Date[] } {
+export function intervalSql(intervals: Interval[], firstParam: number): { where: string; params: Date[] } {
     const params: Date[] = [];
     const parts = intervals.map((i) => {
         params.push(i.from, i.to);

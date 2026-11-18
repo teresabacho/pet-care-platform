@@ -21,11 +21,13 @@ import {
     DeviceStatusDto,
     DeviceSupportGrantDto,
     DeviceTrackDto,
+    WalkAnalysisDto,
 } from '@pet-care/shared';
+import { WalkAnalysisService, WALK_ANALYSIS_MAX_RANGE_MS } from '../analysis/walk-analysis.service';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { User } from '../../auth/entities/user.entity';
 import { CreateDeviceCommandDto } from '../dto/create-device-command.dto';
-import { CreateSupportGrantDto, TrackQueryDto } from '../dto/device-access.dto';
+import { CreateSupportGrantDto, TrackQueryDto, WalkAnalysisQueryDto } from '../dto/device-access.dto';
 import { DeviceAccessService } from '../access/device-access.service';
 import { DeviceAction } from '../access/device-access.policy';
 import { DeviceTrackService, TRACK_MAX_RANGE_MS } from '../access/device-track.service';
@@ -48,6 +50,7 @@ export class DeviceControlController {
         private readonly status: DeviceStatusService,
         private readonly track: DeviceTrackService,
         private readonly support: DeviceSupportService,
+        private readonly walks: WalkAnalysisService,
     ) {}
 
     @Post(':id/commands')
@@ -119,6 +122,28 @@ export class DeviceControlController {
         }
         const access = await this.access.require(req.user, id, DeviceAction.VIEW_POSITIONS);
         return this.track.getTrack(access, req.user, q.from, q.to, q.maxPoints);
+    }
+
+    @Get(':id/walk-analysis')
+    @ApiOperation({
+        summary:
+            'Аналіз прогулянки: очищений трек, зупинки (собака стояла ≥ 30 с у радіусі 10 м) і «туалети» за проміжок до 26 год; ті самі правила доступу, що й для маршруту',
+    })
+    @ApiResponse({ status: 200, description: 'Трек частинами, зупинки, туалети; приватні зони вже вирізано' })
+    @ApiResponse({ status: 400, description: 'Некоректний проміжок або параметри' })
+    @ApiResponse({ status: 403, description: 'Немає доступу до координат' })
+    @ApiResponse({ status: 404, description: 'Пристрій не знайдено' })
+    async walkAnalysis(
+        @Param('id', ParseUUIDPipe) id: string,
+        @Request() req: { user: User },
+        @Query() q: WalkAnalysisQueryDto,
+    ): Promise<WalkAnalysisDto> {
+        if (q.to <= q.from) throw new BadRequestException('Кінець проміжку має бути пізніше за початок');
+        if (q.to.getTime() - q.from.getTime() > WALK_ANALYSIS_MAX_RANGE_MS) {
+            throw new BadRequestException('Проміжок для аналізу прогулянки не може бути довшим за 26 год');
+        }
+        const access = await this.access.require(req.user, id, DeviceAction.VIEW_POSITIONS);
+        return this.walks.analyse(access, req.user, q.from, q.to, { epsM: q.epsM, minStopS: q.minStopS });
     }
 
     @Post(':id/support-access')

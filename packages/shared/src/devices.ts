@@ -18,6 +18,8 @@ export enum PositionSource {
     TRACCAR_API = 'TRACCAR_API',
     TRACCAR_FILE = 'TRACCAR_FILE',
     RECEIVER = 'RECEIVER',
+    // Synthetic demo walk in Lviv (`pnpm devices demo-walk`, [I]).
+    DEMO = 'DEMO',
 }
 
 export enum ToiletEventSource {
@@ -333,4 +335,68 @@ export interface PhoneWalkStatusDto {
     thresholdMinutes: number;
     // Start of the open PHONE_SILENT_DURING_WALK event, when the minute check has already opened it.
     silentEventSince: string | null;
+}
+
+// ── Walk analysis: stops and «туалет» on the track map ([I]) ─────────────
+
+export interface WalkPointDto {
+    fixTime: string;
+    latitude: number;
+    longitude: number;
+}
+
+// A place where the dog stood still for at least `minStopS` seconds (ST-DBSCAN, task H).
+// A stop is a candidate only: about a quarter of stops are toilets.
+export interface WalkStopDto {
+    startTime: string;
+    endTime: string;
+    durationS: number;
+    points: number;
+    radiusM: number;
+    latitude: number;
+    longitude: number;
+    // Toilet events within ±60 s of the stop.
+    toiletIds: string[];
+}
+
+export interface WalkToiletDto {
+    id: string;
+    occurredAt: string;
+    // null when no position could be matched to the noted time.
+    latitude: number | null;
+    longitude: number | null;
+    source: ToiletEventSource;
+    note: string | null;
+    // Index into `stops`, or null when the event is not near any stop.
+    stopIndex: number | null;
+}
+
+export interface WalkAnalysisParamsDto {
+    epsM: number;
+    minStopS: number;
+    minPoints: number;
+    timeEpsS: number;
+    intervalS: number;
+    vMaxKmh: number;
+}
+
+export interface WalkAnalysisDto {
+    deviceId: string;
+    from: string;
+    to: string;
+    params: WalkAnalysisParamsDto;
+    // Points the caller may see in the range, before cleaning.
+    totalPoints: number;
+    removedBySpeed: number;
+    // Cleaned track split into pieces (at pauses and at hidden private zones), in time order.
+    segments: WalkPointDto[][];
+    stops: WalkStopDto[];
+    toilets: WalkToiletDto[];
+    privacy: {
+        applied: boolean;
+        radiusM: number | null;
+        hiddenPoints: number;
+        hiddenStops: number;
+        hiddenToilets: number;
+    };
 }
