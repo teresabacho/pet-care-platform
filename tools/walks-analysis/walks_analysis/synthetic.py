@@ -100,3 +100,52 @@ def loop_walk(
         xy = stadium_xy(radius_m=STADIUM_RADIUS_M + offset_m, bearing_deg=bearing_deg)
     true_xy = _resample_closed(xy, speed_kmh / 3.6 * interval_s, laps)
     return _make(true_xy, center, interval_s, noise_m, jumps, jump_m, seed, t0), loop
+
+
+@dataclass
+class SyntheticStops:
+    track: Track
+    stops: list[tuple[float, float]]  # true (start_t, end_t) of every stop
+    origin: tuple[float, float]
+
+
+def walk_with_stops(
+    stops: list[tuple[float, float]] = ((300.0, 60.0), (700.0, 120.0), (1100.0, 30.0)),
+    length_m: float = 1500.0,
+    speed_kmh: float = 5.0,
+    interval_s: float = 10.0,
+    noise_m: float = 0.0,
+    out_and_back: bool = False,
+    origin: tuple[float, float] = LVIV,
+    seed: int = 1,
+    t0: float = 1_800_000_000.0,
+) -> SyntheticStops:
+    """Walk east at constant speed and stand still at given points.
+
+    `stops` = (distance along the path in metres, duration in seconds). With `out_and_back` the walk
+    returns along the same line without stopping — the same places are passed again, which spatial
+    clustering alone would merge with the stops.
+    """
+    v = speed_kmh / 3.6
+    # Piecewise timeline: position along the path as a function of time.
+    knots_t, knots_s = [0.0], [0.0]
+    true_stops = []
+    for d, dur in sorted(stops):
+        knots_t.append(knots_t[-1] + (d - knots_s[-1]) / v)
+        knots_s.append(d)
+        true_stops.append((t0 + knots_t[-1], t0 + knots_t[-1] + dur))
+        knots_t.append(knots_t[-1] + dur)
+        knots_s.append(d)
+    knots_t.append(knots_t[-1] + (length_m - knots_s[-1]) / v)
+    knots_s.append(length_m)
+    if out_and_back:
+        knots_t.append(knots_t[-1] + length_m / v)
+        knots_s.append(0.0)
+    t_rel = np.arange(0.0, knots_t[-1] + 1e-9, interval_s)
+    x = np.interp(t_rel, knots_t, knots_s)
+    rng = np.random.default_rng(seed)
+    xy = np.column_stack([x, np.zeros_like(x)])
+    if noise_m > 0:
+        xy = xy + rng.normal(0.0, noise_m, size=xy.shape)
+    lat, lon = from_local_xy(xy, origin)
+    return SyntheticStops(Track(t=t0 + t_rel, lat=lat, lon=lon), true_stops, origin)
