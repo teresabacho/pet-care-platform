@@ -27,6 +27,7 @@ import {
   TYPE_LABELS,
   commandState,
   dayRange,
+  deviceDisplayName,
   deviceErrorMessage,
   errorStatus,
   formatAgo,
@@ -308,7 +309,7 @@ export default function DeviceDetailPage() {
           <ArrowLeft className="size-4" /> Пристрої
         </Link>
         <div>
-          <h1 className="text-2xl font-semibold break-words">{device.name}</h1>
+          <h1 className="text-2xl font-semibold break-words">{deviceDisplayName(device)}</h1>
           <p className="text-sm text-muted-foreground">
             {TYPE_LABELS[device.type]}
             {device.model ? ` · ${device.model}` : ''} · № {device.number}

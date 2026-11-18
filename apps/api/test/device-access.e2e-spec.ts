@@ -447,6 +447,17 @@ describe('Device access: roles, claiming, support grant, history (e2e)', () => {
                 canSeePositions: true,
                 canSendCommands: false,
             });
+
+            // The owner learns only the caretaker's first name — no surname, e-mail or user id.
+            await dataSource.query(`UPDATE users SET first_name = 'Оксана', last_name = 'Секретна' WHERE id = $1`, [fx.caretaker.id]);
+            const named = await request(server()).get('/devices/shared').set(auth(fx.owner)).expect(200);
+            const phone = named.body.find((d: { id: string }) => d.id === phoneId);
+            expect(phone.caretakerFirstName).toBe('Оксана');
+            expect(Object.keys(phone).sort()).toEqual(
+                ['bookingId', 'canSeePositions', 'canSendCommands', 'caretakerFirstName', 'externalIdMasked', 'id', 'isActive', 'model', 'name', 'petId', 'protocol', 'relation', 'type'].sort(),
+            );
+            expect(JSON.stringify(phone)).not.toContain('Секретна');
+            expect(JSON.stringify(phone)).not.toContain(fx.caretaker.email);
         });
 
         it('after the walk ends the owner loses the phone again', async () => {

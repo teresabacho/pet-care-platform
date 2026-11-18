@@ -5,6 +5,7 @@ import {
   DeviceType,
   type DeviceCommandDto,
 } from '@pet-care/shared'
+import type { DeviceView } from '@/services/devices.service'
 
 export const RELATION_LABELS: Record<DeviceAccessRelation, string> = {
   [DeviceAccessRelation.OWNER]: 'Мій пристрій',
@@ -132,4 +133,13 @@ export function deviceErrorMessage(err: unknown, fallback = 'Щось пішло
 
 export function errorStatus(err: unknown): number | undefined {
   return (err as ErrorLike)?.response?.status
+}
+
+/**
+ * Name shown in lists. The pet owner sees a caretaker's phone as «Телефон доглядальника · Ім'я»,
+ * not under the name the caretaker gave it (e.g. «Мій телефон»).
+ */
+export function deviceDisplayName(d: Pick<DeviceView, 'name' | 'relation' | 'caretakerFirstName'>): string {
+  if (d.relation !== DeviceAccessRelation.BOOKING_OWNER) return d.name
+  return d.caretakerFirstName ? `Телефон доглядальника · ${d.caretakerFirstName}` : 'Телефон доглядальника'
 }
