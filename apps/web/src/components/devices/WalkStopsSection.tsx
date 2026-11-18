@@ -87,16 +87,16 @@ export default function WalkStopsSection({ deviceId, day }: WalkStopsSectionProp
     <Card className="p-4 flex flex-col gap-3" data-testid="walk-stops">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-semibold">Зупинки й туалети</h2>
-        <div className="flex items-center gap-2 text-sm">
-          <label className="flex items-center gap-1">
+        <div className="flex min-w-0 items-center gap-2 text-sm">
+          <label className="flex min-w-0 items-center gap-1">
             з
-            <Input type="time" value={fromTime} onChange={(e) => e.target.value && setFromTime(e.target.value)} className="h-9 w-28" aria-label="Початок" />
+            <Input type="time" value={fromTime} onChange={(e) => e.target.value && setFromTime(e.target.value)} className="h-9 w-24 sm:w-28" aria-label="Початок" />
           </label>
-          <label className="flex items-center gap-1">
+          <label className="flex min-w-0 items-center gap-1">
             до
-            <Input type="time" value={toTime} onChange={(e) => e.target.value && setToTime(e.target.value)} className="h-9 w-28" aria-label="Кінець" />
+            <Input type="time" value={toTime} onChange={(e) => e.target.value && setToTime(e.target.value)} className="h-9 w-24 sm:w-28" aria-label="Кінець" />
           </label>
-          <Button variant="outline" size="icon" onClick={load} aria-label="Оновити зупинки">
+          <Button variant="outline" size="icon" className="shrink-0" onClick={load} aria-label="Оновити зупинки">
             <RefreshCw className={cn(loading && 'animate-spin')} />
           </Button>
         </div>

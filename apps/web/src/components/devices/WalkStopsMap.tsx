@@ -31,7 +31,8 @@ const TOILET_ICON = L.divIcon({
   className: '',
   html: `<span style="display:block;width:14px;height:14px;background:${TOILET_COLOR};border:2px solid white;border-radius:50% 50% 50% 0;transform:rotate(-45deg);box-shadow:0 0 0 1px rgba(0,0,0,.35)"></span>`,
   iconSize: [14, 14],
-  iconAnchor: [7, 14],
+  // Up and to the right of the place, so a stop number under it stays readable.
+  iconAnchor: [-6, 22],
 })
 
 interface WalkStopsMapProps {
@@ -103,15 +104,23 @@ export default function WalkStopsMap({ analysis, activeStop, onPickStop, classNa
       if (t.latitude === null || t.longitude === null) continue
       const at = L.latLng(t.latitude, t.longitude)
       all.push(at)
-      L.marker(at, { icon: TOILET_ICON, zIndexOffset: 1000 })
+      // Below the stop numbers: the drop's tip marks the place, its body peeks out above the stop.
+      L.marker(at, { icon: TOILET_ICON, zIndexOffset: 400 })
         .bindTooltip(`Туалет: ${formatTime(t.occurredAt)} · ${TOILET_SOURCE_LABELS[t.source]}`)
         .addTo(layer)
     }
     const key = `${analysis.from}|${analysis.to}|${all.length}`
     if (key === fittedKey.current) return
     fittedKey.current = key
-    if (all.length === 1) map.setView(all[0], 17)
-    else if (all.length > 1) map.fitBounds(L.latLngBounds(all), { padding: [24, 24], maxZoom: 18 })
+    // The card may get its final size only after layout settles (narrow screens): measure first.
+    const fit = () => {
+      map.invalidateSize()
+      if (all.length === 1) map.setView(all[0], 17)
+      else if (all.length > 1) map.fitBounds(L.latLngBounds(all), { padding: [24, 24], maxZoom: 18 })
+    }
+    fit()
+    const t = setTimeout(fit, 200)
+    return () => clearTimeout(t)
   }, [analysis, activeStop])
 
   useEffect(() => {
