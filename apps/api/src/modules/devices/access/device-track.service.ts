@@ -49,7 +49,7 @@ interface Interval {
     to: Date;
 }
 
-export type AnalysisRow = { fix_time: Date; lat: number; lng: number; valid: boolean; accuracy: number | null };
+export type AnalysisRow = { fix_time: Date; lat: number; lng: number; valid: boolean; accuracy: number | null; source: string };
 
 type PositionRow = { fix_time: Date; lat: number; lng: number; speed_knots: number | null; course: number | null };
 
@@ -144,7 +144,7 @@ export class DeviceTrackService {
         if (intervals.length) {
             const { where, params } = intervalSql(intervals, 2);
             rows = (await this.dataSource.query(
-                `SELECT fix_time, ST_Y(geog::geometry) AS lat, ST_X(geog::geometry) AS lng, valid, accuracy
+                `SELECT fix_time, ST_Y(geog::geometry) AS lat, ST_X(geog::geometry) AS lng, valid, accuracy, source
                    FROM device_positions WHERE device_id = $1 AND (${where})
                   ORDER BY fix_time LIMIT $${params.length + 2}`,
                 [access.device.id, ...params, limit],

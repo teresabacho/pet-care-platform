@@ -28,6 +28,7 @@ describe('Walk analysis: stops and toilets on the track (e2e)', () => {
     let dataSource: DataSource;
     let fx: TrackingFixture;
     let trackerId: string;
+    let demoId = '';
     let walk: DemoWalk;
     let range: { from: string; to: string };
     const externalId = uid();
@@ -51,7 +52,7 @@ describe('Walk analysis: stops and toilets on the track (e2e)', () => {
         const { sessionId } = await createInProgressBooking(app, dataSource, fx);
         // The caretaker sees the tracker from the start of the booking (now), so the walk starts after it.
         walk = buildDemoWalk(new Date(Date.now() + 60_000));
-        await app.get(DevicePositionsRepository).insertMany(trackerId, PositionSource.DEMO, walk.positions);
+        await app.get(DevicePositionsRepository).insertMany(trackerId, PositionSource.RECEIVER, walk.positions);
         await app.get(ToiletEventsService).importNotes(
             trackerId,
             walk.toilets.map((occurredAt, i) => ({ occurredAt, note: 'туалет', line: i + 1 })),
@@ -76,7 +77,7 @@ describe('Walk analysis: stops and toilets on the track (e2e)', () => {
         process.env.WALK_PRIVACY_FILE = savedEnv.file;
         if (savedEnv.mode === undefined) delete process.env.WALK_PRIVACY;
         else process.env.WALK_PRIVACY = savedEnv.mode;
-        await dataSource.query('DELETE FROM devices WHERE id = $1', [trackerId]);
+        await dataSource.query('DELETE FROM devices WHERE id = ANY($1)', [[trackerId, demoId].filter(Boolean)]);
         await cleanupTrackingFixture(dataSource, fx);
         await app.close();
     });
@@ -137,6 +138,19 @@ describe('Walk analysis: stops and toilets on the track (e2e)', () => {
                 expect(haversineM(s.latitude, s.longitude, first.latitude, first.longitude)).toBeGreaterThan(200);
             }
             expect(body.stops.length + body.privacy.hiddenStops).toBe(4);
+        } finally {
+            delete process.env.WALK_PRIVACY;
+        }
+    });
+
+    it('a purely synthetic demo walk (source DEMO) is shown whole even with privacy on', async () => {
+        demoId = await registerTracker(app, fx.owner.id, uid(), undefined);
+        await app.get(DevicePositionsRepository).insertMany(demoId, PositionSource.DEMO, walk.positions);
+        process.env.WALK_PRIVACY = '1';
+        try {
+            const body = (await get(fx.owner, range, demoId).expect(200)).body as WalkAnalysisDto;
+            expect(body.privacy.applied).toBe(false);
+            expect(body.stops).toHaveLength(4);
         } finally {
             delete process.env.WALK_PRIVACY;
         }

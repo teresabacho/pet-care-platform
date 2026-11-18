@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
 import {
     DeviceType,
+    PositionSource,
     ToiletEventSource,
     WalkAnalysisDto,
     WalkPointDto,
@@ -72,11 +73,15 @@ export class WalkAnalysisService {
         const detected = detectStops(cleaned, { ...params, minPoints });
         const toiletRows = await this.loadToilets(access, from, to);
 
-        const zones = loadPrivacyZones({
-            file: this.config.get<string>('WALK_PRIVACY_FILE'),
-            mode: this.config.get<string>('WALK_PRIVACY'),
-            radiusM: Number(this.config.get<string>('WALK_PRIVACY_RADIUS_M')) || undefined,
-        });
+        // A purely synthetic range (`pnpm devices demo-walk`) has no private places to hide.
+        const onlyDemo = rows.length > 0 && rows.every((r) => r.source === PositionSource.DEMO);
+        const zones = onlyDemo
+            ? null
+            : loadPrivacyZones({
+                  file: this.config.get<string>('WALK_PRIVACY_FILE'),
+                  mode: this.config.get<string>('WALK_PRIVACY'),
+                  radiusM: Number(this.config.get<string>('WALK_PRIVACY_RADIUS_M')) || undefined,
+              });
         const centres = zones ? privateCentres(cleaned, zones) : [];
         const hidden = (lat: number, lon: number): boolean => !!zones && isHidden({ lat, lon }, centres, zones.radiusM);
 
