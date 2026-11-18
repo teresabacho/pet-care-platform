@@ -17,6 +17,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { cn } from '@/lib/utils'
 import DeviceMap, { type MapPoint } from '@/components/devices/DeviceMap'
 import SupportAccessSection from '@/components/devices/SupportAccessSection'
+import WalkStopsSection from '@/components/devices/WalkStopsSection'
 import PhoneLinkStatus from '@/components/devices/PhoneLinkStatus'
 import { usePhoneWalkStatus } from '@/hooks/usePhoneWalkStatus'
 import { acceptsCommands, devicesService, type DeviceView } from '../services/devices.service'
@@ -437,6 +438,8 @@ export default function DeviceDetailPage() {
             </p>
           )}
         </Card>
+
+        {device.canSeePositions && <WalkStopsSection deviceId={device.id} day={day} />}
 
         {device.isOwner && <SupportAccessSection deviceId={device.id} />}
 
