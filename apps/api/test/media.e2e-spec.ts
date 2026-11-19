@@ -283,6 +283,54 @@ describe('Media (e2e)', () => {
                 .expect(400);
         });
 
+        async function presignVideo(sizeBytes: number): Promise<{ id: string; storageKey: string }> {
+            const res = await request(app.getHttpServer())
+                .post('/media/presigned-upload')
+                .set('Authorization', `Bearer ${ownerToken}`)
+                .send({
+                    ownerType: MediaOwnerType.PET_GALLERY,
+                    ownerId: presignedPetId,
+                    mediaType: MediaType.VIDEO,
+                    mimeType: 'video/mp4',
+                    sizeBytes,
+                })
+                .expect(201);
+            return res.body.mediaItem;
+        }
+
+        it('confirm stores the real object size, not the declared one', async () => {
+            const item = await presignVideo(1024);
+            const body = Buffer.alloc(4321, 1);
+            await storage.uploadBuffer('PUBLIC', item.storageKey, body, 'video/mp4');
+
+            const res = await request(app.getHttpServer())
+                .post(`/media/${item.id}/confirm`)
+                .set('Authorization', `Bearer ${ownerToken}`)
+                .expect(200);
+            expect(res.body.status).toBe(MediaItemStatus.READY);
+            expect(Number(res.body.sizeBytes)).toBe(4321);
+        });
+
+        it('P1-9: an object over the limit is deleted and confirm answers 413', async () => {
+            const item = await presignVideo(1024);
+            // A small real object; HEAD reports a size over the 75 MB gallery-video limit,
+            // as if the client had uploaded more than it declared.
+            await storage.uploadBuffer('PUBLIC', item.storageKey, Buffer.alloc(16, 1), 'video/mp4');
+            const head = jest
+                .spyOn(storage, 'headObjectSize')
+                .mockResolvedValueOnce(200 * 1024 * 1024);
+            try {
+                await request(app.getHttpServer())
+                    .post(`/media/${item.id}/confirm`)
+                    .set('Authorization', `Bearer ${ownerToken}`)
+                    .expect(413);
+            } finally {
+                head.mockRestore();
+            }
+            expect(await storage.objectExists('PUBLIC', item.storageKey)).toBe(false);
+            expect(await mediaRepo.findOneBy({ id: item.id })).toBeNull();
+        });
+
         it('rejects video presigned for non-video mime', async () => {
             await request(app.getHttpServer())
                 .post('/media/presigned-upload')

@@ -287,22 +287,27 @@ export class MediaService {
         const bucketKind: S3BucketKind =
             item.bucket === MediaBucket.PUBLIC ? 'PUBLIC' : 'PRIVATE';
 
-        const exists = await this.storage.objectExists(
-            bucketKind,
-            item.storageKey,
-        );
-        if (!exists) {
-            throw new BadRequestException('Файл не знайдено в сховищі');
-        }
-
+        // P1-9: the presigned PUT does not limit the size, so the real object size is checked
+        // here. A missing object → 400; too large → the object and the row are removed.
         const realSize = await this.storage.headObjectSize(
             bucketKind,
             item.storageKey,
         );
+        if (realSize === null) {
+            throw new BadRequestException('Файл не знайдено в сховищі');
+        }
+        const max = this.maxBytesFor(item.ownerType, item.mediaType);
+        if (realSize > max) {
+            await this.storage.deleteObject(bucketKind, item.storageKey);
+            await this.mediaRepo.hardDelete(item.id);
+            throw new PayloadTooLargeException(
+                `Файл перевищує ліміт ${max} байт`,
+            );
+        }
 
         await this.mediaRepo.update(item.id, {
             status: MediaItemStatus.READY,
-            sizeBytes: realSize ?? item.sizeBytes,
+            sizeBytes: realSize,
         });
 
         const refreshed = (await this.mediaRepo.findById(item.id)) as MediaItem;
