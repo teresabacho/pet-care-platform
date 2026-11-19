@@ -19,6 +19,8 @@
  *   pnpm devices claim-code --device <name>                                          (new code for a free device)
  *   pnpm devices transfer --device <name> --email <new owner> [--pet <pet name>] [--keep-history]
  *
+ * Demo ([I]): pnpm devices demo-walk --device <demo device> [--from <ISO>]   (synthetic Lviv walk + «туалет» notes)
+ *
  * Output contains counts and times only, never coordinates or full device identifiers.
  */
 import 'reflect-metadata';
@@ -26,19 +28,22 @@ import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule, getRepositoryToken } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 import { parseArgs } from 'util';
 import { readdir, stat } from 'fs/promises';
 import { spawn } from 'child_process';
 import { homedir } from 'os';
 import { join, extname, basename, resolve } from 'path';
-import { DeviceCommandType, DeviceProtocol, DeviceType } from '@pet-care/shared';
+import { DeviceCommandType, DeviceProtocol, DeviceType, PositionSource } from '@pet-care/shared';
 import { buildTypeOrmOptions } from '../config/typeorm.config';
 import { DevicesModule } from '../modules/devices/devices.module';
 import { DevicesService } from '../modules/devices/devices.service';
 import { DeviceImportService, PositionImportResult } from '../modules/devices/import/device-import.service';
 import { DevicePositionsRepository } from '../modules/devices/device-positions.repository';
-import { DEFAULT_IMPORT_MATCH_WINDOW_SECONDS } from '../modules/devices/toilet-events.service';
+import { DEFAULT_IMPORT_MATCH_WINDOW_SECONDS, ToiletEventsService } from '../modules/devices/toilet-events.service';
+import { buildDemoWalk } from '../modules/devices/analysis/demo-walk';
+import { WalkAnalysisService } from '../modules/devices/analysis/walk-analysis.service';
+import { DeviceAccessService } from '../modules/devices/access/device-access.service';
 import { User } from '../modules/auth/entities/user.entity';
 import { Pet } from '../modules/pets/entities/pet.entity';
 import { DEFAULT_EXPORT_TIME_ZONE, wallTimeToUtc } from '../modules/devices/import/zoned-time';
@@ -70,7 +75,9 @@ const USAGE = `Usage:
   pnpm devices model-add --name <model name> --type TRACKER|PHONE --protocol tlt2h|osmand
   pnpm devices free-add --model <model name> --external-id <id> [--name <name>]
   pnpm devices claim-code --device <name>
-  pnpm devices transfer --device <name> --email <new owner email> [--pet <pet name>] [--keep-history]`;
+  pnpm devices transfer --device <name> --email <new owner email> [--pet <pet name>] [--keep-history]
+  pnpm devices demo-walk --device <demo device name> [--from <ISO time>]   (synthetic walk in Lviv; refuses devices with real data)
+  pnpm devices walk-stops --device <name> --from <ISO> --to <ISO>          (stops/toilets as on the map; counts and times only)`;
 
 function mask(id: string): string {
     return id.length <= 4 ? '****' : `…${id.slice(-4)}`;
@@ -352,6 +359,61 @@ async function main(): Promise<void> {
                 console.log(
                     `${moved.name} → ${values.email}` +
                         (values['keep-history'] ? ' (earlier positions stay visible)' : ' (new owner sees positions from now on)'),
+                );
+                break;
+            }
+            case 'walk-stops': {
+                // [I]: the map's analysis as the device owner sees it — counts and times only, never coordinates.
+                if (!values.device || !values.from || !values.to) throw new Error(USAGE);
+                const [device] = await importer.resolveDevices(values.device);
+                if (!device.userId) throw new Error(`${device.name} has no owner`);
+                const owner = await app.get<Repository<User>>(getRepositoryToken(User)).findOne({ where: { id: device.userId } });
+                if (!owner) throw new Error(`${device.name}: owner not found`);
+                const actor = { id: owner.id, role: owner.role, platformRole: owner.platformRole ?? null };
+                const access = await app.get(DeviceAccessService).evaluate(actor, device);
+                if (!access) throw new Error('no access');
+                const a = await app.get(WalkAnalysisService).analyse(access, actor, new Date(values.from), new Date(values.to));
+                console.log(
+                    `walk-stops: device=${device.name} fixes=${a.totalPoints} removed-by-speed=${a.removedBySpeed} ` +
+                        `interval=${a.params.intervalS}s min-points=${a.params.minPoints} stops=${a.stops.length} ` +
+                        `with-toilet=${a.stops.filter((s) => s.toiletIds.length).length} toilets=${a.toilets.length} ` +
+                        `toilets-in-stops=${a.toilets.filter((t) => t.stopIndex !== null).length} ` +
+                        `privacy=${a.privacy.applied ? `on(${a.privacy.radiusM} m)` : 'off'} hidden[points=${a.privacy.hiddenPoints} ` +
+                        `stops=${a.privacy.hiddenStops} toilets=${a.privacy.hiddenToilets}]`,
+                );
+                for (const s of a.stops) {
+                    console.log(`  stop ${localTime(s.startTime)} ${Math.round(s.durationS)} s${s.toiletIds.length ? ' toilet' : ''}`);
+                }
+                break;
+            }
+            case 'demo-walk': {
+                // [I]: a synthetic walk in a Lviv park (+ «туалет» notes) for a privacy-safe demo.
+                if (!values.device) throw new Error(USAGE);
+                const [device] = await importer.resolveDevices(values.device);
+                const [{ n: realRows }] = (await app
+                    .get(DataSource)
+                    .query(`SELECT COUNT(*)::int AS n FROM device_positions WHERE device_id = $1 AND source <> $2`, [
+                        device.id,
+                        PositionSource.DEMO,
+                    ])) as Array<{ n: number }>;
+                if (realRows > 0) {
+                    throw new Error(`${device.name} has ${realRows} real positions; demo walks go to a separate demo device only`);
+                }
+                const probe = buildDemoWalk(new Date(0));
+                const durationMs = probe.positions[probe.positions.length - 1].fixTime.getTime();
+                const start = values.from ? new Date(values.from) : new Date(Date.now() - durationMs - 60_000);
+                if (Number.isNaN(start.getTime())) throw new Error(`Bad --from: ${values.from}`);
+                const walk = buildDemoWalk(start);
+                const inserted = await app.get(DevicePositionsRepository).insertMany(device.id, PositionSource.DEMO, walk.positions);
+                const toilets = await app.get(ToiletEventsService).importNotes(
+                    device.id,
+                    walk.toilets.map((occurredAt, i) => ({ occurredAt, note: 'туалет (демо)', line: i + 1 })),
+                    DEFAULT_IMPORT_MATCH_WINDOW_SECONDS,
+                );
+                console.log(
+                    `demo walk: device=${device.name} ${walk.positions[0].fixTime.toISOString()} … ` +
+                        `${walk.positions[walk.positions.length - 1].fixTime.toISOString()} fixes=${walk.positions.length} ` +
+                        `inserted=${inserted} stops=${walk.stops.length} toilets=${toilets.inserted + toilets.updated}`,
                 );
                 break;
             }

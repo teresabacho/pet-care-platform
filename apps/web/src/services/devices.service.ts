@@ -14,6 +14,7 @@ import {
   type DeviceTrackDto,
   type PhoneWalkStatusDto,
   type SharedDeviceDto,
+  type WalkAnalysisDto,
 } from '@pet-care/shared'
 
 /**
@@ -162,6 +163,14 @@ export const devicesService = {
   async getTrack(id: string, from: Date, to: Date): Promise<DeviceTrackDto> {
     const { data } = await apiClient.get<DeviceTrackDto>(`/devices/${id}/track`, {
       params: { from: from.toISOString(), to: to.toISOString(), maxPoints: 3000 },
+    })
+    return data
+  },
+
+  /** [I] Cleaned track + stops + «туалет»; private zones are already cut out by the server. */
+  async getWalkAnalysis(id: string, from: Date, to: Date): Promise<WalkAnalysisDto> {
+    const { data } = await apiClient.get<WalkAnalysisDto>(`/devices/${id}/walk-analysis`, {
+      params: { from: from.toISOString(), to: to.toISOString() },
     })
     return data
   },
