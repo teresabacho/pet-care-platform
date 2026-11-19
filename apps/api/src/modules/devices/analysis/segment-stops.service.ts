@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import {
+    DeviceType,
     pickMainSource,
     SegmentStopsDto,
     TOILET_FROM_STOP_WINDOW_HOURS,
@@ -118,16 +119,7 @@ export class SegmentStopsService {
             return { t: time.getTime() / 1000, time, lat: Number(p.latitude), lon: Number(p.longitude), valid: true };
         });
         const end = segment.endedAt ?? now;
-        const toiletRows = (await this.dataSource.query(
-            `SELECT id, occurred_at, ST_Y(geog::geometry) AS latitude, ST_X(geog::geometry) AS longitude,
-                    source, note, created_by_id
-               FROM toilet_events
-              WHERE session_id = $1
-                AND occurred_at BETWEEN $2::timestamptz - make_interval(secs => $4)
-                                    AND $3::timestamptz + make_interval(secs => $4)
-              ORDER BY occurred_at`,
-            [segment.sessionId, segment.startedAt, end, TOILET_STOP_WINDOW_S],
-        )) as SegmentToiletRow[];
+        const toiletRows = await this.loadToilets(segment, end);
 
         const analysis = analyseTrack(raw, toiletRows);
         const isSitter = segment.session.booking.caretakerId === userId;
@@ -148,6 +140,33 @@ export class SegmentStopsService {
             canMark,
             markUntil: window.until ? window.until.toISOString() : null,
         };
+    }
+
+    /**
+     * Toilet events of this walk's time window (±TOILET_STOP_WINDOW_S): the session's own events
+     * (BUTTON, STOP) and the notes imported against a device whose points form walks of this booking
+     * (IMPORT, `session_id` NULL) — the same device relation as DeviceWalkResolver: the booking pet's
+     * tracker owned by the booking's owner, or a phone of its sitter. A device's events before its
+     * `owned_since` belong to an earlier owner and stay hidden.
+     */
+    private async loadToilets(segment: WalkSegment, end: Date): Promise<SegmentToiletRow[]> {
+        return (await this.dataSource.query(
+            `SELECT te.id, te.occurred_at, ST_Y(te.geog::geometry) AS latitude, ST_X(te.geog::geometry) AS longitude,
+                    te.source, te.note, te.created_by_id
+               FROM toilet_events te
+              WHERE te.occurred_at BETWEEN $2::timestamptz - make_interval(secs => $4)
+                                       AND $3::timestamptz + make_interval(secs => $4)
+                AND (te.session_id = $1
+                     OR te.device_id IN (
+                         SELECT d.id FROM devices d
+                           JOIN tracking_sessions s ON s.id = $1
+                           JOIN bookings b ON b.id = s.booking_id
+                          WHERE (d.owned_since IS NULL OR d.owned_since <= te.occurred_at)
+                            AND ((d.type::text = $5 AND d.pet_id = b.pet_id AND d.user_id = b.owner_id)
+                                 OR (d.type::text = $6 AND d.user_id = b.caretaker_id))))
+              ORDER BY te.occurred_at`,
+            [segment.sessionId, segment.startedAt, end, TOILET_STOP_WINDOW_S, DeviceType.TRACKER, DeviceType.PHONE],
+        )) as SegmentToiletRow[];
     }
 
     private async pickSource(segmentId: string): Promise<TrackPointSource | null> {

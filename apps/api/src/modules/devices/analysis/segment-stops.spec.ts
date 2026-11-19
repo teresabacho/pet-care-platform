@@ -50,6 +50,7 @@ describe('SegmentStopsService', () => {
     let deleted: string[];
     let service: SegmentStopsService;
     let access: { assertSegmentParticipant: jest.Mock; assertSegmentCaretaker: jest.Mock };
+    let query: jest.Mock<Promise<unknown[]>, [string, unknown[]?]>;
 
     beforeEach(() => {
         toiletRows = [];
@@ -64,7 +65,7 @@ describe('SegmentStopsService', () => {
             mainSource: TrackPointSource.TRACKER,
             session: { booking: { caretakerId: SITTER, ownerId: OWNER } },
         } as unknown as WalkSegment;
-        const query = jest.fn(async (sql: string) => {
+        query = jest.fn(async (sql: string): Promise<unknown[]> => {
             if (sql.includes('FROM track_points')) {
                 return walk.positions.map((p) => ({ latitude: p.latitude, longitude: p.longitude, timestamp: p.fixTime }));
             }
@@ -135,6 +136,29 @@ describe('SegmentStopsService', () => {
         segment.endedAt = null;
         await expect(service.markStop('seg-1', SITTER, at, soon)).rejects.toBeInstanceOf(BadRequestException);
         expect(created).toBeNull();
+    });
+
+    it('an IMPORT note of the pet’s tracker counts for its stop, cannot be undone and blocks a new mark', async () => {
+        const imported = {
+            id: 'te-imp',
+            occurred_at: new Date(walk.stops[1].start.getTime() + 20_000),
+            latitude: null,
+            longitude: null,
+            source: ToiletEventSource.IMPORT,
+            note: 'туалет',
+            created_by_id: null,
+        };
+        toiletRows = [imported];
+        const view = await service.getStops('seg-1', SITTER, soon);
+        expect(view.stops[1].toiletIds).toEqual(['te-imp']);
+        expect(view.toilets).toEqual([expect.objectContaining({ id: 'te-imp', stopIndex: 1, source: ToiletEventSource.IMPORT, canUndo: false })]);
+        await expect(service.markStop('seg-1', SITTER, new Date(view.stops[1].startTime), soon)).rejects.toBeInstanceOf(
+            ConflictException,
+        );
+        const toiletSql = query.mock.calls.map((c) => c[0]).find((sql) => sql.includes('FROM toilet_events te'));
+        expect(toiletSql).toContain('te.session_id = $1');
+        expect(toiletSql).toContain('te.device_id IN');
+        expect(toiletSql).toContain('owned_since');
     });
 
     it('undo: own STOP mark within 24 h only; a button press cannot be undone here', async () => {
