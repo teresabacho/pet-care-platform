@@ -29,6 +29,7 @@ import { DeviceClaimAttempt } from './entities/device-claim-attempt.entity';
 import { DeviceAccessService } from './access/device-access.service';
 import { DeviceTrackService } from './access/device-track.service';
 import { WalkAnalysisService } from './analysis/walk-analysis.service';
+import { SegmentStopsService } from './analysis/segment-stops.service';
 import { DeviceSupportService } from './access/device-support.service';
 import { DeviceCatalogService } from './catalog/device-catalog.service';
 import { DeviceAdminController, DeviceModelsController } from './catalog/device-admin.controller';
@@ -82,6 +83,7 @@ import { PhoneWalkStatusController } from './events/phone-walk-status.controller
         DeviceAccessService,
         DeviceTrackService,
         WalkAnalysisService,
+        SegmentStopsService,
         DeviceSupportService,
         DeviceCatalogService,
         DeviceEventsService,
