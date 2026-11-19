@@ -40,6 +40,15 @@ export class BookingsService {
         [BookingStatus.CANCELLED]:         [],
     };
 
+    // Who may make each PATCH /status move (P1-5). The caretaker accepts the booking and starts the
+    // handover and the return (the web shows those buttons only to them); either side may cancel.
+    // Handover and return themselves are confirmed by both sides via the confirm-* endpoints.
+    private static readonly CARETAKER_ONLY_TARGETS: ReadonlySet<BookingStatus> = new Set([
+        BookingStatus.CONFIRMED,
+        BookingStatus.HANDOVER_PENDING,
+        BookingStatus.RETURN_PENDING,
+    ]);
+
     async create(ownerId: string, dto: CreateBookingDto): Promise<Booking> {
         const pet = await this.petRepo.findOne({ where: { id: dto.petId } });
         if (!pet) {
@@ -156,6 +165,10 @@ export class BookingsService {
             throw new BadRequestException(
                 `Неможливо перейти зі статусу ${booking.status} до ${dto.status}`,
             );
+        }
+
+        if (BookingsService.CARETAKER_ONLY_TARGETS.has(dto.status) && userId !== booking.caretakerId) {
+            throw new ForbiddenException('Цю дію може виконати лише доглядальник');
         }
 
         if (dto.status === BookingStatus.CANCELLED) {

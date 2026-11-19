@@ -231,6 +231,16 @@ describe('Bookings (e2e)', () => {
     });
 
     describe('PATCH /bookings/:id/status — state machine', () => {
+        it('owner cannot accept their own booking (PENDING → CONFIRMED is the caretaker’s move)', async () => {
+            await request(app.getHttpServer())
+                .patch(`/bookings/${bookingId}/status`)
+                .set('Authorization', `Bearer ${ownerToken}`)
+                .send({ status: BookingStatus.CONFIRMED })
+                .expect(403);
+            const row = await bookingRepo.findOneByOrFail({ id: bookingId });
+            expect(row.status).toBe(BookingStatus.PENDING);
+        });
+
         it('should confirm booking (PENDING → CONFIRMED)', async () => {
             const res = await request(app.getHttpServer())
                 .patch(`/bookings/${bookingId}/status`)
@@ -255,6 +265,14 @@ describe('Bookings (e2e)', () => {
                 .set('Authorization', `Bearer ${caretakerToken}`)
                 .send({ status: BookingStatus.IN_PROGRESS })
                 .expect(400);
+        });
+
+        it('owner cannot start the handover (CONFIRMED → HANDOVER_PENDING)', async () => {
+            await request(app.getHttpServer())
+                .patch(`/bookings/${bookingId}/status`)
+                .set('Authorization', `Bearer ${ownerToken}`)
+                .send({ status: BookingStatus.HANDOVER_PENDING })
+                .expect(403);
         });
 
         it('should move to HANDOVER_PENDING (CONFIRMED → HANDOVER_PENDING)', async () => {
@@ -344,6 +362,14 @@ describe('Bookings (e2e)', () => {
                 .expect(400);
         });
 
+        it('owner cannot start the return (IN_PROGRESS → RETURN_PENDING)', async () => {
+            await request(app.getHttpServer())
+                .patch(`/bookings/${bookingId}/status`)
+                .set('Authorization', `Bearer ${ownerToken}`)
+                .send({ status: BookingStatus.RETURN_PENDING })
+                .expect(403);
+        });
+
         it('should move to RETURN_PENDING (IN_PROGRESS → RETURN_PENDING)', async () => {
             const res = await request(app.getHttpServer())
                 .patch(`/bookings/${bookingId}/status`)
@@ -396,6 +422,64 @@ describe('Bookings (e2e)', () => {
                 .set('Authorization', `Bearer ${caretakerToken}`)
                 .send({ status: BookingStatus.CANCELLED })
                 .expect(400);
+        });
+    });
+
+    describe('PATCH /bookings/:id/status — who may cancel', () => {
+        let day = 0;
+        async function newPendingBooking(): Promise<string> {
+            day += 1;
+            const res = await request(app.getHttpServer())
+                .post('/bookings')
+                .set('Authorization', `Bearer ${ownerToken}`)
+                .send({
+                    caretakerId,
+                    petId,
+                    serviceType: ServiceType.WALKING,
+                    tierId: walkingTierId,
+                    scheduledStart: `2026-05-0${day}T10:00:00.000Z`,
+                    scheduledEnd: `2026-05-0${day}T11:00:00.000Z`,
+                    address: 'площа Ринок, 1, Львів',
+                    latitude: 49.8419,
+                    longitude: 24.0315,
+                })
+                .expect(201);
+            return res.body.id as string;
+        }
+
+        it('owner may withdraw a PENDING booking', async () => {
+            const id = await newPendingBooking();
+            const res = await request(app.getHttpServer())
+                .patch(`/bookings/${id}/status`)
+                .set('Authorization', `Bearer ${ownerToken}`)
+                .send({ status: BookingStatus.CANCELLED, cancellationReason: 'Плани змінилися' })
+                .expect(200);
+            expect(res.body.status).toBe(BookingStatus.CANCELLED);
+            expect(res.body.cancelledByUserId).toBe(ownerId);
+        });
+
+        it('caretaker may decline a PENDING booking', async () => {
+            const id = await newPendingBooking();
+            const res = await request(app.getHttpServer())
+                .patch(`/bookings/${id}/status`)
+                .set('Authorization', `Bearer ${caretakerToken}`)
+                .send({ status: BookingStatus.CANCELLED, cancellationReason: 'Зайнятий' })
+                .expect(200);
+            expect(res.body.cancelledByUserId).toBe(caretakerId);
+        });
+
+        it('owner may cancel a CONFIRMED booking', async () => {
+            const id = await newPendingBooking();
+            await request(app.getHttpServer())
+                .patch(`/bookings/${id}/status`)
+                .set('Authorization', `Bearer ${caretakerToken}`)
+                .send({ status: BookingStatus.CONFIRMED })
+                .expect(200);
+            await request(app.getHttpServer())
+                .patch(`/bookings/${id}/status`)
+                .set('Authorization', `Bearer ${ownerToken}`)
+                .send({ status: BookingStatus.CANCELLED, cancellationReason: 'Плани змінилися' })
+                .expect(200);
         });
     });
 });
