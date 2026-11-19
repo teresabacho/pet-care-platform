@@ -12,6 +12,8 @@ import { ChatService } from '../chat/chat.service';
 import { ChatGateway } from '../chat/chat.gateway';
 import { BookingPricingService } from './booking-pricing.service';
 import { BookingReachabilityService } from './reachability/booking-reachability.service';
+import { GeoService } from '../geo/geo.service';
+import { BookingView, toBookingView } from './booking-view';
 
 @Injectable()
 export class BookingsService {
@@ -22,6 +24,7 @@ export class BookingsService {
         private readonly chatService: ChatService,
         private readonly chatGateway: ChatGateway,
         private readonly reachability: BookingReachabilityService,
+        private readonly geoService: GeoService,
         @InjectRepository(Pet)
         private readonly petRepo: Repository<Pet>,
     ) {}
@@ -36,6 +39,15 @@ export class BookingsService {
         [BookingStatus.COMPLETED]:         [],
         [BookingStatus.CANCELLED]:         [],
     };
+
+    // Who may make each PATCH /status move (P1-5). The caretaker accepts the booking and starts the
+    // handover and the return (the web shows those buttons only to them); either side may cancel.
+    // Handover and return themselves are confirmed by both sides via the confirm-* endpoints.
+    private static readonly CARETAKER_ONLY_TARGETS: ReadonlySet<BookingStatus> = new Set([
+        BookingStatus.CONFIRMED,
+        BookingStatus.HANDOVER_PENDING,
+        BookingStatus.RETURN_PENDING,
+    ]);
 
     async create(ownerId: string, dto: CreateBookingDto): Promise<Booking> {
         const pet = await this.petRepo.findOne({ where: { id: dto.petId } });
@@ -119,16 +131,28 @@ export class BookingsService {
         return this.bookingsRepository.findByUser(userId);
     }
 
-    async getOne(id: string, userId: string): Promise<Booking> {
+    async getOne(id: string, userId: string): Promise<BookingView> {
         const booking = await this.bookingsRepository.findById(id);
         if (!booking) throw new NotFoundException('Замовлення не знайдено');
         if (booking.ownerId !== userId && booking.caretakerId !== userId) {
             throw new ForbiddenException('Немає доступу');
         }
-        return booking;
+        return toBookingView(booking, userId, this.geoService);
     }
 
-    async updateStatus(id: string, userId: string, dto: UpdateBookingStatusDto): Promise<Booking> {
+    async updateStatus(id: string, userId: string, dto: UpdateBookingStatusDto): Promise<BookingView> {
+        return toBookingView(await this.applyStatus(id, userId, dto), userId, this.geoService);
+    }
+
+    async confirmHandover(bookingId: string, userId: string): Promise<BookingView> {
+        return toBookingView(await this.applyHandover(bookingId, userId), userId, this.geoService);
+    }
+
+    async confirmReturn(bookingId: string, userId: string): Promise<BookingView> {
+        return toBookingView(await this.applyReturn(bookingId, userId), userId, this.geoService);
+    }
+
+    private async applyStatus(id: string, userId: string, dto: UpdateBookingStatusDto): Promise<Booking> {
         const booking = await this.bookingsRepository.findById(id);
         if (!booking) throw new NotFoundException('Замовлення не знайдено');
 
@@ -141,6 +165,10 @@ export class BookingsService {
             throw new BadRequestException(
                 `Неможливо перейти зі статусу ${booking.status} до ${dto.status}`,
             );
+        }
+
+        if (BookingsService.CARETAKER_ONLY_TARGETS.has(dto.status) && userId !== booking.caretakerId) {
+            throw new ForbiddenException('Цю дію може виконати лише доглядальник');
         }
 
         if (dto.status === BookingStatus.CANCELLED) {
@@ -171,7 +199,7 @@ export class BookingsService {
         return this.bookingsRepository.updateStatus(id, dto.status);
     }
 
-    async confirmHandover(bookingId: string, userId: string): Promise<Booking> {
+    private async applyHandover(bookingId: string, userId: string): Promise<Booking> {
         const booking = await this.bookingsRepository.findById(bookingId);
         if (!booking) throw new NotFoundException('Замовлення не знайдено');
 
@@ -202,7 +230,7 @@ export class BookingsService {
         return updated;
     }
 
-    async confirmReturn(bookingId: string, userId: string): Promise<Booking> {
+    private async applyReturn(bookingId: string, userId: string): Promise<Booking> {
         const booking = await this.bookingsRepository.findById(bookingId);
         if (!booking) throw new NotFoundException('Замовлення не знайдено');
 

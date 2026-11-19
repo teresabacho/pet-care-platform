@@ -132,6 +132,41 @@ describe('Auth (e2e)', () => {
             expect(res.body.refresh_token).toBeDefined();
         });
 
+        it('a used refresh token cannot be used again', async () => {
+            const loginRes = await request(app.getHttpServer())
+                .post('/auth/login')
+                .send({ email: testEmail, password: testPassword })
+                .expect(201);
+            await request(app.getHttpServer())
+                .post('/auth/refresh')
+                .send({ refresh_token: loginRes.body.refresh_token })
+                .expect(201);
+            await request(app.getHttpServer())
+                .post('/auth/refresh')
+                .send({ refresh_token: loginRes.body.refresh_token })
+                .expect(401);
+        });
+
+        it('two logins at once get separate refresh tokens that both work once', async () => {
+            const [a, b] = await Promise.all([
+                request(app.getHttpServer()).post('/auth/login').send({ email: testEmail, password: testPassword }),
+                request(app.getHttpServer()).post('/auth/login').send({ email: testEmail, password: testPassword }),
+            ]);
+            expect(a.body.refresh_token).not.toBe(b.body.refresh_token);
+            await request(app.getHttpServer()).post('/auth/refresh').send({ refresh_token: a.body.refresh_token }).expect(201);
+            await request(app.getHttpServer()).post('/auth/refresh').send({ refresh_token: b.body.refresh_token }).expect(201);
+        });
+
+        it('rejects an access token passed as a refresh token (wrong secret)', async () => {
+            const loginRes = await request(app.getHttpServer())
+                .post('/auth/login')
+                .send({ email: testEmail, password: testPassword });
+            await request(app.getHttpServer())
+                .post('/auth/refresh')
+                .send({ refresh_token: loginRes.body.access_token })
+                .expect(401);
+        });
+
         it('should return 401 for invalid refresh token', async () => {
             await request(app.getHttpServer())
                 .post('/auth/refresh')

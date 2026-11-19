@@ -256,10 +256,10 @@ function OwnerCard({ owner }: { owner: UserPublic }) {
   const fullName =
     owner.firstName || owner.lastName
       ? `${owner.firstName ?? ''} ${owner.lastName ? `${owner.lastName[0]}.` : ''}`.trim()
-      : owner.email
+      : (owner.email ?? 'Власник')
   const initials = (
-    (owner.firstName?.[0] ?? '') + (owner.lastName?.[0] ?? owner.email[0])
-  ).toUpperCase()
+    (owner.firstName?.[0] ?? '') + (owner.lastName?.[0] ?? owner.email?.[0] ?? '')
+  ).toUpperCase() || '?'
 
   return (
     <div className="flex flex-col gap-2 pt-3 border-t border-border">

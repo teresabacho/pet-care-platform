@@ -60,7 +60,8 @@ describe('Users (e2e)', () => {
                 .expect(200);
 
             expect(res.body.id).toBe(userId);
-            expect(res.body.email).toBe(testEmail);
+            // E-mail is private (OI-166); more cases in profile-privacy.e2e-spec.ts.
+            expect(res.body.email).toBeUndefined();
             expect(res.body.passwordHash).toBeUndefined();
             expect(res.body.refreshTokenHash).toBeUndefined();
         });

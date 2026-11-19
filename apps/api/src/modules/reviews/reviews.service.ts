@@ -5,6 +5,7 @@ import { ReviewsRepository } from './reviews.repository';
 import { CreateReviewDto } from './dto/create-review.dto';
 import { Booking } from '../bookings/entities/booking.entity';
 import { BookingStatus } from '@pet-care/shared';
+import { toPublicUser } from '../users/public-profile.mapper';
 
 @Injectable()
 export class ReviewsService {
@@ -39,6 +40,11 @@ export class ReviewsService {
             this.reviewsRepository.findByTarget(targetId),
             this.reviewsRepository.getAverageRating(targetId),
         ]);
-        return { reviews, averageRating, totalCount: reviews.length };
+        // Public endpoint: the author is reduced to name and avatar (OI-166).
+        const publicReviews = reviews.map(({ author, ...review }) => ({
+            ...review,
+            author: author ? toPublicUser(author) : author,
+        }));
+        return { reviews: publicReviews, averageRating, totalCount: reviews.length };
     }
 }

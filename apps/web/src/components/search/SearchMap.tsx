@@ -81,7 +81,7 @@ export default function SearchMap({ centerLat, centerLng, radiusKm, results, hig
 
       const name = result.caretaker.user.firstName
         ? `${result.caretaker.user.firstName} ${result.caretaker.user.lastName ?? ''}`.trim()
-        : result.caretaker.user.email
+        : 'Доглядальник'
 
       const isHighlighted = result.id === highlightedId
       const tiers = result.tiers ?? []

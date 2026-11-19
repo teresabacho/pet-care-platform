@@ -4,7 +4,7 @@ import 'leaflet/dist/leaflet.css'
 import { addBaseLayer } from '@/lib/map-tiles'
 import { MapPin } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import type { CaretakerProfile } from '../../types'
+import type { PublicCaretakerProfile } from '../../types'
 
 delete (L.Icon.Default.prototype as unknown as Record<string, unknown>)._getIconUrl
 L.Icon.Default.mergeOptions({
@@ -14,7 +14,7 @@ L.Icon.Default.mergeOptions({
 })
 
 interface LocationSectionProps {
-  profile: CaretakerProfile
+  profile: PublicCaretakerProfile
   className?: string
 }
 
@@ -24,7 +24,7 @@ const COUNTRY_LABELS: Record<string, string> = {
   HU: 'Угорщина',
 }
 
-function formatAddress(profile: CaretakerProfile): string {
+function formatAddress(profile: PublicCaretakerProfile): string {
   const parts: string[] = []
   if (profile.city) parts.push(profile.city)
   if (profile.addressIsPublic && profile.street) parts.push(profile.street)

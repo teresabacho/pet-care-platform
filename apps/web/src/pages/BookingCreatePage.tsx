@@ -278,11 +278,11 @@ export default function BookingCreatePage() {
   const fullName =
     caretaker.firstName || caretaker.lastName
       ? `${caretaker.firstName ?? ''} ${caretaker.lastName ?? ''}`.trim()
-      : caretaker.email
+      : 'Доглядальник'
   const initials = (
     (caretaker.firstName?.[0] ?? '') +
-    (caretaker.lastName?.[0] ?? caretaker.email[0])
-  ).toUpperCase()
+    (caretaker.lastName?.[0] ?? '')
+  ).toUpperCase() || '?'
 
   return (
     <div className="max-w-3xl mx-auto py-6 px-4">

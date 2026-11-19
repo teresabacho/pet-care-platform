@@ -1,9 +1,9 @@
 import { LANGUAGE_LABELS } from '@pet-care/shared'
 import { cn } from '@/lib/utils'
-import type { CaretakerProfile } from '../../types'
+import type { PublicCaretakerProfile } from '../../types'
 
 interface InfoCardsProps {
-  profile: CaretakerProfile
+  profile: PublicCaretakerProfile
   className?: string
 }
 
@@ -14,7 +14,7 @@ interface InfoCardItem {
   placeholder?: boolean
 }
 
-function buildItems(profile: CaretakerProfile): InfoCardItem[] {
+function buildItems(profile: PublicCaretakerProfile): InfoCardItem[] {
   const langs =
     profile.languages.length > 0
       ? profile.languages.map((l) => LANGUAGE_LABELS[l]).join(', ')

@@ -27,7 +27,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
-import type { UserPublic } from '../types'
+import type { UserSelf } from '../types'
 
 type SectionId = 'personal' | 'payment' | 'security' | 'caretaker'
 
@@ -57,7 +57,7 @@ function ComingSoonCard({ title }: { title: string }) {
 export default function ProfileEditPage() {
   const navigate = useNavigate()
   const { user, setUser } = useAuthStore()
-  const [profile, setProfile] = useState<UserPublic | null>(null)
+  const [profile, setProfile] = useState<UserSelf | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [section, setSection] = useState<SectionId>('personal')
 
@@ -77,7 +77,7 @@ export default function ProfileEditPage() {
     if (!user) return
     let cancelled = false
     void usersService
-      .getById(user.id)
+      .getOwnProfile(user.id)
       .then((data) => {
         if (cancelled) return
         setProfile(data)
@@ -134,7 +134,7 @@ export default function ProfileEditPage() {
     setAvatarBusy(true)
     setAvatarMsg(null)
     try {
-      const fresh = await usersService.getById(user.id)
+      const fresh = await usersService.getOwnProfile(user.id)
       setProfile(fresh)
       setAvatarUrl(fresh.avatarUrl ?? '')
       setUser({ ...fresh })

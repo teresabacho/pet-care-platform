@@ -8,6 +8,7 @@ import { Pet } from '../pets/entities/pet.entity';
 import { TrackingModule } from '../tracking/tracking.module';
 import { ServicesModule } from '../services/services.module';
 import { ChatModule } from '../chat/chat.module';
+import { GeoModule } from '../geo/geo.module';
 import { BookingPricingService } from './booking-pricing.service';
 import { CaretakerProfile } from '../users/entities/caretaker-profile.entity';
 import { BookingReachabilityService } from './reachability/booking-reachability.service';
@@ -19,6 +20,7 @@ import { OsrmTravelTimeProvider, TRAVEL_TIME_PROVIDER } from './reachability/tra
         TrackingModule,
         ServicesModule,
         ChatModule,
+        GeoModule,
     ],
     controllers: [BookingsController],
     providers: [
