@@ -6,6 +6,7 @@
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
     "devices": "pnpm --filter api devices",
+    "push-walks-vps": "pnpm --filter api push-walks-vps",
     "admin": "pnpm --filter api admin"
   },
   "keywords": [],
