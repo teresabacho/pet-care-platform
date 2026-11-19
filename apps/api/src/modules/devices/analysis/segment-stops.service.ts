@@ -1,5 +1,4 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
 import {
     pickMainSource,
@@ -15,7 +14,6 @@ import { WalkSegment } from '../../tracking/entities/walk-segment.entity';
 import { ToiletEventsService } from '../toilet-events.service';
 import {
     analyseTrack,
-    loadConfiguredPrivacyZones,
     TOILET_STOP_WINDOW_S,
     WALK_ANALYSIS_MAX_POINTS,
     WalkFix,
@@ -57,7 +55,6 @@ export function findStopIndex(stops: ReadonlyArray<{ startTime: string }>, start
 export class SegmentStopsService {
     constructor(
         private readonly dataSource: DataSource,
-        private readonly config: ConfigService,
         private readonly access: TrackingAccessService,
         private readonly toilets: ToiletEventsService,
     ) {}
@@ -132,7 +129,7 @@ export class SegmentStopsService {
             [segment.sessionId, segment.startedAt, end, TOILET_STOP_WINDOW_S],
         )) as SegmentToiletRow[];
 
-        const analysis = analyseTrack(raw, toiletRows, loadConfiguredPrivacyZones(this.config));
+        const analysis = analyseTrack(raw, toiletRows);
         const isSitter = segment.session.booking.caretakerId === userId;
         const window = markWindow(segment, now);
         const canMark = isSitter && window.open;

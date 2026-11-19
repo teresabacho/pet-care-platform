@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { EyeOff, RefreshCw } from 'lucide-react'
+import { RefreshCw } from 'lucide-react'
 import type { WalkAnalysisDto } from '@pet-care/shared'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -126,16 +126,6 @@ export default function WalkStopsSection({ deviceId, day }: WalkStopsSectionProp
       </div>
 
       {error && <p className="text-sm text-red-700">{error}</p>}
-
-      {analysis && analysis.privacy.applied && (
-        <p className="inline-flex items-start gap-1.5 rounded-lg bg-zinc-100 px-3 py-2 text-xs text-zinc-700">
-          <EyeOff className="mt-0.5 size-3.5 shrink-0" />
-          Приватні місця приховано: не показано {analysis.privacy.hiddenPoints} точок у радіусі {analysis.privacy.radiusM} м
-          від приватних адрес і від початку та кінця прогулянки
-          {analysis.privacy.hiddenStops > 0 && `, зупинок: ${analysis.privacy.hiddenStops}`}
-          {analysis.privacy.hiddenToilets > 0 && `, туалетів: ${analysis.privacy.hiddenToilets}`}.
-        </p>
-      )}
 
       {analysis && analysis.totalPoints > 0 && (
         <p className="text-xs text-muted-foreground">

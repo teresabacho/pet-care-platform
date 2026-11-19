@@ -1,5 +1,4 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
 import { ToiletEventDto, ToiletEventSource, TrackPointSource, WalkSegmentStatus } from '@pet-care/shared';
 import { TrackingAccessService } from '../../tracking/access/tracking-access.service';
@@ -90,11 +89,8 @@ describe('SegmentStopsService', () => {
                 return { id: 'te-1', source: ToiletEventSource.STOP } as ToiletEventDto;
             }),
         };
-        // WALK_PRIVACY=0: never pick up a local privacy file in unit tests.
-        const config = { get: (k: string) => (k === 'WALK_PRIVACY' ? '0' : undefined) } as unknown as ConfigService;
         service = new SegmentStopsService(
             { query } as unknown as DataSource,
-            config,
             access as unknown as TrackingAccessService,
             toilets as unknown as ToiletEventsService,
         );

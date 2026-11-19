@@ -394,17 +394,10 @@ export interface WalkAnalysisDto {
     // Points the caller may see in the range, before cleaning.
     totalPoints: number;
     removedBySpeed: number;
-    // Cleaned track split into pieces (at pauses and at hidden private zones), in time order.
+    // Cleaned track split into pieces (at long pauses), in time order.
     segments: WalkPointDto[][];
     stops: WalkStopDto[];
     toilets: WalkToiletDto[];
-    privacy: {
-        applied: boolean;
-        radiusM: number | null;
-        hiddenPoints: number;
-        hiddenStops: number;
-        hiddenToilets: number;
-    };
 }
 
 // ── Toilet from a stop after the walk (OI-154) ─────────────────────────────
@@ -432,7 +425,6 @@ export interface SegmentStopsDto {
     segments: WalkPointDto[][];
     stops: WalkStopDto[];
     toilets: SegmentToiletDto[];
-    privacy: WalkAnalysisDto['privacy'];
     // The caller is the sitter and the window is open.
     canMark: boolean;
     // End of the marking window (walk end + TOILET_FROM_STOP_WINDOW_HOURS); null while the walk runs.

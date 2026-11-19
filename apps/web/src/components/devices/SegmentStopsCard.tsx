@@ -119,10 +119,6 @@ export default function SegmentStopsCard({ segmentId }: SegmentStopsCardProps) {
       )}
       {error && <p className="text-sm text-red-700">{error}</p>}
 
-      {data && data.privacy.applied && data.privacy.hiddenStops > 0 && (
-        <p className="text-xs text-zinc-500">Зупинки біля приватних місць не показано: {data.privacy.hiddenStops}.</p>
-      )}
-
       {data && data.stops.length > 0 && (
         <ul className="divide-y divide-zinc-100 rounded-lg border border-zinc-200 text-sm">
           {data.stops.map((s, i) => {
