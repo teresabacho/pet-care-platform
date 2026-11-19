@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import { addBaseTileLayer } from '@/lib/map-tiles'
+import { addBaseLayer } from '@/lib/map-tiles'
 
 export interface MapPoint {
   lat: number
@@ -47,7 +47,7 @@ export default function DeviceMap({ track, current, highlighted, className }: De
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return
     const map = L.map(containerRef.current, { zoomControl: true }).setView(LVIV, 12)
-    addBaseTileLayer(map)
+    addBaseLayer(map)
     dataLayer.current = L.layerGroup().addTo(map)
     pickedLayer.current = L.layerGroup().addTo(map)
     mapRef.current = map

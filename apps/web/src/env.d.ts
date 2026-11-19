@@ -5,6 +5,8 @@ interface ImportMetaEnv {
   readonly VITE_API_URL?: string
   /** Traccar Client server address shown in the phone setup instruction (default <origin>/osmand). */
   readonly VITE_OSMAND_URL?: string
+  /** 1 = every map without street, city or place names (label-free base map); unset = normal OSM. */
+  readonly VITE_MAP_HIDE_LABELS?: string
 }
 
 interface ImportMeta {

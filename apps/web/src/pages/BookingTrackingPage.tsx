@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import { addBaseTileLayer } from '@/lib/map-tiles'
+import { addBaseLayer } from '@/lib/map-tiles'
 import {
   ArrowLeft,
   Loader2,
@@ -33,6 +33,7 @@ import { useAuthStore } from '../store/authStore'
 import type { Booking } from '../types'
 import { cn } from '@/lib/utils'
 import PhoneLinkStatus from '@/components/devices/PhoneLinkStatus'
+import SegmentStopsCard from '@/components/devices/SegmentStopsCard'
 import { usePhoneWalkStatus } from '@/hooks/usePhoneWalkStatus'
 import { devicesService } from '../services/devices.service'
 
@@ -338,7 +339,7 @@ export default function BookingTrackingPage() {
     if (loading || !booking || !session) return
     if (!mapRef.current || mapInstance.current) return
     const map = L.map(mapRef.current).setView(defaultCenter, 13)
-    addBaseTileLayer(map)
+    addBaseLayer(map)
     trackLayer.current = L.layerGroup().addTo(map)
     mapInstance.current = map
     setTimeout(() => map.invalidateSize(), 100)
@@ -696,6 +697,11 @@ export default function BookingTrackingPage() {
             </Button>
           )}
         </div>
+      )}
+
+      {/* OI-154: stops of the chosen finished walk; the sitter can mark a forgotten «туалет» */}
+      {selectedSegment && selectedSegment.status === WalkSegmentStatus.COMPLETED && (
+        <SegmentStopsCard key={selectedSegment.id} segmentId={selectedSegment.id} />
       )}
 
       {/* Walks list */}

@@ -92,6 +92,27 @@ export class ToiletEventsService {
         return toDto(row);
     }
 
+    /**
+     * OI-154: a stop of a finished walk picked by its sitter. Time and place come from the
+     * server-side stop (its middle and centre), never from the client.
+     */
+    async createFromStop(
+        sessionId: string,
+        userId: string,
+        occurredAt: Date,
+        latitude: number,
+        longitude: number,
+    ): Promise<ToiletEventDto> {
+        const [row] = (await this.dataSource.query(
+            `INSERT INTO toilet_events (session_id, occurred_at, source, created_by_id, geog)
+             VALUES ($1, $2, '${ToiletEventSource.STOP}', $3,
+                     ST_SetSRID(ST_MakePoint($4::float8, $5::float8), 4326)::geography)
+             RETURNING ${SELECT_COLUMNS}`,
+            [sessionId, occurredAt, userId, longitude, latitude],
+        )) as ToiletRow[];
+        return toDto(row);
+    }
+
     async listForSession(sessionId: string): Promise<ToiletEventDto[]> {
         const rows = (await this.dataSource.query(
             `SELECT ${SELECT_COLUMNS} FROM toilet_events WHERE session_id = $1 ORDER BY occurred_at`,

@@ -15,7 +15,7 @@ import { DeviceAction } from '../access/device-access.policy';
 import { clip, DeviceTrackService, intervalSql } from '../access/device-track.service';
 import { cleanTrack, DEFAULT_CLEAN_PARAMS, AnalysisPoint } from './track-cleaning';
 import { DEFAULT_STOP_PARAMS, detectStops, medianIntervalS, minPointsFor, StopParams } from './stop-detection';
-import { isHidden, loadPrivacyZones, privateCentres } from './privacy-zones';
+import { isHidden, loadPrivacyZones, privateCentres, PrivacyZones } from './privacy-zones';
 
 export const WALK_ANALYSIS_MAX_RANGE_MS = 26 * 3600 * 1000;
 export const WALK_ANALYSIS_MAX_POINTS = 20_000;
@@ -24,16 +24,8 @@ export const TOILET_STOP_WINDOW_S = 60;
 // A longer pause between two shown fixes breaks the line on the map.
 const LINE_GAP_S = 120;
 
-interface ToiletRow {
-    id: string;
-    occurred_at: Date;
-    latitude: number | null;
-    longitude: number | null;
-    source: ToiletEventSource;
-    note: string | null;
-}
-
-type Fix = AnalysisPoint & { time: Date };
+type ToiletRow = WalkToiletRow;
+type Fix = WalkFix;
 
 /**
  * Walk analysis for the track map ([I]): the caller's visible track (the same access windows as
@@ -62,106 +54,15 @@ export class WalkAnalysisService {
             const time = new Date(r.fix_time);
             return { t: time.getTime() / 1000, time, lat: Number(r.lat), lon: Number(r.lng), valid: r.valid, accuracyM: r.accuracy };
         });
-        const { cleaned, removedSpeed } = cleanTrack(raw, DEFAULT_CLEAN_PARAMS);
-        const intervalS = medianIntervalS(cleaned);
-        const params: StopParams = {
-            ...DEFAULT_STOP_PARAMS,
-            epsM: overrides.epsM ?? DEFAULT_STOP_PARAMS.epsM,
-            minStopS: overrides.minStopS ?? DEFAULT_STOP_PARAMS.minStopS,
-        };
-        const minPoints = minPointsFor(params.minStopS, intervalS);
-        const detected = detectStops(cleaned, { ...params, minPoints });
         const toiletRows = await this.loadToilets(access, from, to);
-
         // A purely synthetic range (`pnpm devices demo-walk`) has no private places to hide.
         const onlyDemo = rows.length > 0 && rows.every((r) => r.source === PositionSource.DEMO);
-        const zones = onlyDemo
-            ? null
-            : loadPrivacyZones({
-                  file: this.config.get<string>('WALK_PRIVACY_FILE'),
-                  mode: this.config.get<string>('WALK_PRIVACY'),
-                  radiusM: Number(this.config.get<string>('WALK_PRIVACY_RADIUS_M')) || undefined,
-              });
-        const centres = zones ? privateCentres(cleaned, zones) : [];
-        const hidden = (lat: number, lon: number): boolean => !!zones && isHidden({ lat, lon }, centres, zones.radiusM);
-
-        // Track pieces: break at hidden fixes and at long pauses.
-        const segments: WalkPointDto[][] = [];
-        let hiddenPoints = 0;
-        let current: WalkPointDto[] = [];
-        let prevT: number | null = null;
-        for (const p of cleaned) {
-            if (hidden(p.lat, p.lon)) {
-                hiddenPoints++;
-                if (current.length) segments.push(current);
-                current = [];
-                prevT = null;
-                continue;
-            }
-            if (prevT !== null && p.t - prevT > LINE_GAP_S && current.length) {
-                segments.push(current);
-                current = [];
-            }
-            current.push({ fixTime: p.time.toISOString(), latitude: p.lat, longitude: p.lon });
-            prevT = p.t;
-        }
-        if (current.length) segments.push(current);
-
-        const shownStops = detected.filter((s) => !hidden(s.lat, s.lon));
-        const shownToilets = toiletRows.filter(
-            (r) => r.latitude === null || r.longitude === null || !hidden(Number(r.latitude), Number(r.longitude)),
-        );
-        const stops: WalkStopDto[] = shownStops.map((s) => ({
-            startTime: new Date(s.startT * 1000).toISOString(),
-            endTime: new Date(s.endT * 1000).toISOString(),
-            durationS: s.endT - s.startT,
-            points: s.nPoints,
-            radiusM: Math.round(s.radiusM * 10) / 10,
-            latitude: s.lat,
-            longitude: s.lon,
-            toiletIds: [],
-        }));
-        const toilets: WalkToiletDto[] = shownToilets.map((r) => {
-            const at = new Date(r.occurred_at).getTime() / 1000;
-            const idx = shownStops.findIndex(
-                (s) => s.startT - TOILET_STOP_WINDOW_S <= at && s.endT + TOILET_STOP_WINDOW_S >= at,
-            );
-            if (idx >= 0) stops[idx].toiletIds.push(r.id);
-            return {
-                id: r.id,
-                occurredAt: new Date(r.occurred_at).toISOString(),
-                latitude: r.latitude === null ? null : Number(r.latitude),
-                longitude: r.longitude === null ? null : Number(r.longitude),
-                source: r.source,
-                note: r.note,
-                stopIndex: idx >= 0 ? idx : null,
-            };
-        });
-
+        const zones = onlyDemo ? null : loadConfiguredPrivacyZones(this.config);
         return {
             deviceId: access.device.id,
             from: from.toISOString(),
             to: to.toISOString(),
-            params: {
-                epsM: params.epsM,
-                minStopS: params.minStopS,
-                minPoints,
-                timeEpsS: params.timeEpsS ?? 0,
-                intervalS,
-                vMaxKmh: DEFAULT_CLEAN_PARAMS.vMaxKmh,
-            },
-            totalPoints: raw.length,
-            removedBySpeed: removedSpeed,
-            segments,
-            stops,
-            toilets,
-            privacy: {
-                applied: !!zones,
-                radiusM: zones ? zones.radiusM : null,
-                hiddenPoints,
-                hiddenStops: detected.length - shownStops.length,
-                hiddenToilets: toiletRows.length - shownToilets.length,
-            },
+            ...analyseTrack(raw, toiletRows, zones, overrides),
         };
     }
 
@@ -210,4 +111,127 @@ export class WalkAnalysisService {
         }
         return out.sort((a, b) => new Date(a.occurred_at).getTime() - new Date(b.occurred_at).getTime());
     }
+}
+
+export type WalkFix = AnalysisPoint & { time: Date };
+
+export interface WalkToiletRow {
+    id: string;
+    occurred_at: Date;
+    latitude: number | null;
+    longitude: number | null;
+    source: ToiletEventSource;
+    note: string | null;
+}
+
+export type TrackAnalysis = Omit<WalkAnalysisDto, 'deviceId' | 'from' | 'to'>;
+
+/** Privacy zones from the local config (WALK_PRIVACY_FILE / WALK_PRIVACY / WALK_PRIVACY_RADIUS_M). */
+export function loadConfiguredPrivacyZones(config: ConfigService): PrivacyZones | null {
+    return loadPrivacyZones({
+        file: config.get<string>('WALK_PRIVACY_FILE'),
+        mode: config.get<string>('WALK_PRIVACY'),
+        radiusM: Number(config.get<string>('WALK_PRIVACY_RADIUS_M')) || undefined,
+    });
+}
+
+/**
+ * Pure part of the walk analysis: clean the fixes (20 km/h speed filter), find ST-DBSCAN stops,
+ * match toilet events to stops (±60 s) and cut everything near private places when `zones` is set.
+ * Shared by the device page ([I]) and the sitter's stops of a finished walk (OI-154).
+ */
+export function analyseTrack(
+    raw: WalkFix[],
+    toiletRows: WalkToiletRow[],
+    zones: PrivacyZones | null,
+    overrides: { epsM?: number; minStopS?: number } = {},
+): TrackAnalysis {
+    const { cleaned, removedSpeed } = cleanTrack(raw, DEFAULT_CLEAN_PARAMS);
+    const intervalS = medianIntervalS(cleaned);
+    const params: StopParams = {
+        ...DEFAULT_STOP_PARAMS,
+        epsM: overrides.epsM ?? DEFAULT_STOP_PARAMS.epsM,
+        minStopS: overrides.minStopS ?? DEFAULT_STOP_PARAMS.minStopS,
+    };
+    const minPoints = minPointsFor(params.minStopS, intervalS);
+    const detected = detectStops(cleaned, { ...params, minPoints });
+
+    const centres = zones ? privateCentres(cleaned, zones) : [];
+    const hidden = (lat: number, lon: number): boolean => !!zones && isHidden({ lat, lon }, centres, zones.radiusM);
+
+    // Track pieces: break at hidden fixes and at long pauses.
+    const segments: WalkPointDto[][] = [];
+    let hiddenPoints = 0;
+    let current: WalkPointDto[] = [];
+    let prevT: number | null = null;
+    for (const p of cleaned) {
+        if (hidden(p.lat, p.lon)) {
+            hiddenPoints++;
+            if (current.length) segments.push(current);
+            current = [];
+            prevT = null;
+            continue;
+        }
+        if (prevT !== null && p.t - prevT > LINE_GAP_S && current.length) {
+            segments.push(current);
+            current = [];
+        }
+        current.push({ fixTime: p.time.toISOString(), latitude: p.lat, longitude: p.lon });
+        prevT = p.t;
+    }
+    if (current.length) segments.push(current);
+
+    const shownStops = detected.filter((s) => !hidden(s.lat, s.lon));
+    const shownToilets = toiletRows.filter(
+        (r) => r.latitude === null || r.longitude === null || !hidden(Number(r.latitude), Number(r.longitude)),
+    );
+    const stops: WalkStopDto[] = shownStops.map((s) => ({
+        startTime: new Date(s.startT * 1000).toISOString(),
+        endTime: new Date(s.endT * 1000).toISOString(),
+        durationS: s.endT - s.startT,
+        points: s.nPoints,
+        radiusM: Math.round(s.radiusM * 10) / 10,
+        latitude: s.lat,
+        longitude: s.lon,
+        toiletIds: [],
+    }));
+    const toilets: WalkToiletDto[] = shownToilets.map((r) => {
+        const at = new Date(r.occurred_at).getTime() / 1000;
+        const idx = shownStops.findIndex(
+            (s) => s.startT - TOILET_STOP_WINDOW_S <= at && s.endT + TOILET_STOP_WINDOW_S >= at,
+        );
+        if (idx >= 0) stops[idx].toiletIds.push(r.id);
+        return {
+            id: r.id,
+            occurredAt: new Date(r.occurred_at).toISOString(),
+            latitude: r.latitude === null ? null : Number(r.latitude),
+            longitude: r.longitude === null ? null : Number(r.longitude),
+            source: r.source,
+            note: r.note,
+            stopIndex: idx >= 0 ? idx : null,
+        };
+    });
+
+    return {
+        params: {
+            epsM: params.epsM,
+            minStopS: params.minStopS,
+            minPoints,
+            timeEpsS: params.timeEpsS ?? 0,
+            intervalS,
+            vMaxKmh: DEFAULT_CLEAN_PARAMS.vMaxKmh,
+        },
+        totalPoints: raw.length,
+        removedBySpeed: removedSpeed,
+        segments,
+        stops,
+        toilets,
+        privacy: {
+            applied: !!zones,
+            radiusM: zones ? zones.radiusM : null,
+            hiddenPoints,
+            hiddenStops: detected.length - shownStops.length,
+            hiddenToilets: toiletRows.length - shownToilets.length,
+        },
+    };
 }

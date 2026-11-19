@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import type { AdminDeviceDto } from '@pet-care/shared'
-import { addBaseTileLayer } from '@/lib/map-tiles'
+import { addBaseLayer } from '@/lib/map-tiles'
 import { formatAgo } from '@/lib/device-labels'
 
 const LVIV: L.LatLngTuple = [49.8397, 24.0297]
@@ -47,7 +47,7 @@ export default function FleetMap({ devices, onSelect, className }: FleetMapProps
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return
     const map = L.map(containerRef.current).setView(LVIV, 12)
-    addBaseTileLayer(map)
+    addBaseLayer(map)
     layerRef.current = L.layerGroup().addTo(map)
     mapRef.current = map
     const t = setTimeout(() => map.invalidateSize(), 100)

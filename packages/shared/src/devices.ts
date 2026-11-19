@@ -1,4 +1,5 @@
 // GPS device registry, raw device positions and "toilet" events.
+import type { TrackPointSource } from './index';
 
 // TRACKER — worn by the pet (e.g. Mictrack MT710). PHONE — carried by the caretaker.
 export enum DeviceType {
@@ -23,8 +24,13 @@ export enum PositionSource {
 }
 
 export enum ToiletEventSource {
+    // «Туалет» button pressed by the sitter during the walk.
     BUTTON = 'BUTTON',
+    // Owner's hand-written notes imported against the device track.
     IMPORT = 'IMPORT',
+    // Picked by the sitter after the walk from the detected stops (OI-154). Kept apart from BUTTON:
+    // such a toilet lies inside a stop by construction, so it must not count as independent ground truth.
+    STOP = 'STOP',
 }
 
 export interface DeviceDto {
@@ -399,4 +405,41 @@ export interface WalkAnalysisDto {
         hiddenStops: number;
         hiddenToilets: number;
     };
+}
+
+// ── Toilet from a stop after the walk (OI-154) ─────────────────────────────
+
+/** How long after a walk ends its sitter may still mark (or undo) a toilet on one of its stops. */
+export const TOILET_FROM_STOP_WINDOW_HOURS = 24;
+
+export interface SegmentToiletDto extends WalkToiletDto {
+    // The caller may remove it: a STOP mark of their own while the marking window is open.
+    canUndo: boolean;
+}
+
+/** Stops of one finished walk of a booking, for its sitter to mark a forgotten «туалет». */
+export interface SegmentStopsDto {
+    segmentId: string;
+    sessionId: string;
+    // Walk start and end.
+    from: string;
+    to: string;
+    // Which line of the walk was analysed (tracker > phone > browser); null = no points.
+    source: TrackPointSource | null;
+    params: WalkAnalysisParamsDto;
+    totalPoints: number;
+    removedBySpeed: number;
+    segments: WalkPointDto[][];
+    stops: WalkStopDto[];
+    toilets: SegmentToiletDto[];
+    privacy: WalkAnalysisDto['privacy'];
+    // The caller is the sitter and the window is open.
+    canMark: boolean;
+    // End of the marking window (walk end + TOILET_FROM_STOP_WINDOW_HOURS); null while the walk runs.
+    markUntil: string | null;
+}
+
+export interface CreateToiletFromStopDto {
+    // `startTime` of the chosen stop, as returned by GET /tracking/segments/:id/stops.
+    stopStartTime: string;
 }

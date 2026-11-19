@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import { addBaseTileLayer } from '@/lib/map-tiles'
+import { addBaseLayer } from '@/lib/map-tiles'
 import { ChevronDown } from 'lucide-react'
 import { COUNTRY_LABELS, Country, SUPPORTED_COUNTRIES } from '@pet-care/shared'
 import { geocodingService } from '@/services/geocoding.service'
@@ -86,7 +86,7 @@ export function LocationForm({
     const initLat = value.serviceLatitude ?? DEFAULT_LAT
     const initLng = value.serviceLongitude ?? DEFAULT_LNG
     const map = L.map(mapRef.current).setView([initLat, initLng], DEFAULT_ZOOM)
-    addBaseTileLayer(map)
+    addBaseLayer(map)
 
     map.on('click', (e: L.LeafletMouseEvent) => {
       patch({ serviceLatitude: e.latlng.lat, serviceLongitude: e.latlng.lng })
