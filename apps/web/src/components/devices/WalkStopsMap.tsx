@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import type { WalkAnalysisDto } from '@pet-care/shared'
-import { addBaseTileLayer } from '@/lib/map-tiles'
+import { addLabelFreeBaseLayer } from '@/lib/map-tiles'
 import { formatTime } from '@/lib/device-labels'
 import {
   STOP_COLOR,
@@ -35,15 +35,22 @@ const TOILET_ICON = L.divIcon({
   iconAnchor: [-6, 22],
 })
 
+// What the map draws: the device page's analysis ([I]) or one walk's stops (OI-154).
+export type WalkMapData = Pick<WalkAnalysisDto, 'from' | 'to' | 'segments' | 'stops' | 'toilets'>
+
 interface WalkStopsMapProps {
-  analysis: WalkAnalysisDto | null
+  analysis: WalkMapData | null
   // Index of the stop picked in the list.
   activeStop: number | null
   onPickStop?: (index: number) => void
   className?: string
 }
 
-/** Leaflet map of one walk: track pieces, numbered stops (circle = stop radius) and «туалет» drops. */
+/**
+ * Leaflet map of one walk: track pieces, numbered stops (circle = stop radius) and «туалет» drops.
+ * The background never has street or place names: real walks are shown in public (the defense),
+ * so the label-free base map is the only one here, not a toggle that could be forgotten.
+ */
 export default function WalkStopsMap({ analysis, activeStop, onPickStop, className }: WalkStopsMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<L.Map | null>(null)
@@ -57,12 +64,21 @@ export default function WalkStopsMap({ analysis, activeStop, onPickStop, classNa
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return
     const map = L.map(containerRef.current, { zoomControl: true }).setView(LVIV, 12)
-    addBaseTileLayer(map)
+    let removeBase: (() => void) | null = null
+    let disposed = false
+    addLabelFreeBaseLayer(map).then((remove) => {
+      if (disposed) remove()
+      else removeBase = remove
+    })
     layerRef.current = L.layerGroup().addTo(map)
     mapRef.current = map
     const t = setTimeout(() => map.invalidateSize(), 100)
     return () => {
+      disposed = true
+      removeBase?.()
       clearTimeout(t)
+      // A new map instance (re-mount) must fit the walk again.
+      fittedKey.current = ''
       map.remove()
       mapRef.current = null
       layerRef.current = null
@@ -115,8 +131,9 @@ export default function WalkStopsMap({ analysis, activeStop, onPickStop, classNa
     // The card may get its final size only after layout settles (narrow screens): measure first.
     const fit = () => {
       map.invalidateSize()
-      if (all.length === 1) map.setView(all[0], 17)
-      else if (all.length > 1) map.fitBounds(L.latLngBounds(all), { padding: [24, 24], maxZoom: 18 })
+      // No animation: an interrupted zoom animation (re-fit, base layer loading) can leave the old view.
+      if (all.length === 1) map.setView(all[0], 17, { animate: false })
+      else if (all.length > 1) map.fitBounds(L.latLngBounds(all), { padding: [24, 24], maxZoom: 18, animate: false })
     }
     fit()
     const t = setTimeout(fit, 200)
