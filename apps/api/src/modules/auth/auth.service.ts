@@ -1,6 +1,7 @@
 import { Injectable, ConflictException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { MoreThan, Repository } from 'typeorm';
+import { createHash, randomUUID } from 'crypto';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
@@ -13,6 +14,16 @@ import { isMemberAccount, isStaffAccount, STAFF_TOKEN_KIND } from './account';
 export type AccountKind = 'member' | 'staff';
 
 const BAD_CREDENTIALS = 'Невірний email або пароль';
+
+/**
+ * Refresh tokens are stored as a SHA-256 digest. bcrypt must not be used here: it reads only the
+ * first 72 bytes, and all refresh JWTs of one user share them (header + sub), so any old token
+ * matched the user's newest session. A JWT is long and random, so a fast digest is enough.
+ * Sessions stored with the former bcrypt hash no longer match: their owners log in once again.
+ */
+export function hashRefreshToken(token: string): string {
+    return `sha256:${createHash('sha256').update(token).digest('hex')}`;
+}
 
 @Injectable()
 export class AuthService {
@@ -78,20 +89,18 @@ export class AuthService {
     }
 
     async refresh(refreshToken: string, kind: AccountKind = 'member') {
-        const sessions = await this.sessionRepository.find({
-            where: { userId: undefined },
+        // P1-4: check the signature first and take the user from the token; then one indexed
+        // lookup of that user's live session with this token (before: a bcrypt loop over every
+        // session of every user).
+        const userId = this.verifyRefreshToken(refreshToken);
+        const validSession = await this.sessionRepository.findOne({
+            where: {
+                userId,
+                refreshTokenHash: hashRefreshToken(refreshToken),
+                expiresAt: MoreThan(new Date()),
+            },
             relations: ['user'],
         });
-
-        let validSession: Session | null = null;
-        for (const session of sessions) {
-            if (new Date() > session.expiresAt) continue;
-            const isMatch = await bcrypt.compare(refreshToken, session.refreshTokenHash);
-            if (isMatch) {
-                validSession = session;
-                break;
-            }
-        }
 
         if (!validSession) {
             throw new UnauthorizedException('Недійсний або протухлий refresh token');
@@ -106,6 +115,19 @@ export class AuthService {
         return this.createSession(user);
     }
 
+    /** The user id of a validly signed, unexpired refresh token; 401 otherwise. */
+    private verifyRefreshToken(refreshToken: string): string {
+        try {
+            const payload = this.jwtService.verify<{ sub?: unknown }>(refreshToken, {
+                secret: this.configService.get('JWT_REFRESH_SECRET'),
+            });
+            if (typeof payload.sub === 'string' && payload.sub.length > 0) return payload.sub;
+        } catch {
+            // fall through: bad signature, expired or malformed
+        }
+        throw new UnauthorizedException('Недійсний або протухлий refresh token');
+    }
+
     async createSession(user: User) {
         const payload = {
             sub: user.id,
@@ -115,12 +137,13 @@ export class AuthService {
         };
 
         const accessToken = this.jwtService.sign(payload);
-        const refreshToken = this.jwtService.sign(payload, {
+        // jti makes every refresh token unique, also two sessions created in the same second.
+        const refreshToken = this.jwtService.sign({ ...payload, jti: randomUUID() }, {
             secret: this.configService.get('JWT_REFRESH_SECRET'),
             expiresIn: this.configService.get('JWT_REFRESH_EXPIRATION'),
         });
 
-        const refreshTokenHash = await bcrypt.hash(refreshToken, 10);
+        const refreshTokenHash = hashRefreshToken(refreshToken);
 
         const expiresAt = new Date();
         expiresAt.setDate(expiresAt.getDate() + 7);
