@@ -4,6 +4,8 @@ import type {
   TrackingSessionStatus,
   ToiletEventDto,
   CreateToiletEventRequest,
+  CreateToiletFromStopDto,
+  SegmentStopsDto,
   TrackPointSource,
 } from '@pet-care/shared'
 
@@ -78,6 +80,25 @@ export const trackingService = {
       body,
     )
     return data
+  },
+
+  /** OI-154: stops of a finished walk (sitter may mark one as «туалет» for 24 h). */
+  async getSegmentStops(segmentId: string): Promise<SegmentStopsDto> {
+    const { data } = await apiClient.get<SegmentStopsDto>(`/tracking/segments/${segmentId}/stops`)
+    return data
+  },
+
+  async markToiletAtStop(segmentId: string, stopStartTime: string): Promise<ToiletEventDto> {
+    const body: CreateToiletFromStopDto = { stopStartTime }
+    const { data } = await apiClient.post<ToiletEventDto>(
+      `/tracking/segments/${segmentId}/toilet-events/from-stop`,
+      body,
+    )
+    return data
+  },
+
+  async undoToiletAtStop(segmentId: string, eventId: string): Promise<void> {
+    await apiClient.delete(`/tracking/segments/${segmentId}/toilet-events/${eventId}`)
   },
 
   async getToiletEvents(sessionId: string): Promise<ToiletEventDto[]> {

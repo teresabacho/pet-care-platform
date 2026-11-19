@@ -104,7 +104,7 @@ export default function WalkStopsSection({ deviceId, day }: WalkStopsSectionProp
 
       <p className="text-sm text-muted-foreground">
         Зупинка — місце, де собака стояла щонайменше 30 с (у колі ~10 м). Це лише «кандидати»: туалет позначає ситер
-        кнопкою під час прогулянки або власник у журналі.
+        кнопкою під час прогулянки чи на зупинці після неї, або власник у журналі.
       </p>
 
       {analysis && (
@@ -122,7 +122,7 @@ export default function WalkStopsSection({ deviceId, day }: WalkStopsSectionProp
         </span>
         <LegendDot color={STOP_COLOR} label="зупинка" />
         <LegendDot color={STOP_TOILET_COLOR} label="зупинка з туалетом" />
-        <LegendDot color={TOILET_COLOR} round={false} label="туалет (кнопка / журнал)" />
+        <LegendDot color={TOILET_COLOR} round={false} label="туалет (кнопка / після прогулянки / журнал)" />
       </div>
 
       {error && <p className="text-sm text-red-700">{error}</p>}

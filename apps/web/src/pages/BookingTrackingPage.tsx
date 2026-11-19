@@ -33,6 +33,7 @@ import { useAuthStore } from '../store/authStore'
 import type { Booking } from '../types'
 import { cn } from '@/lib/utils'
 import PhoneLinkStatus from '@/components/devices/PhoneLinkStatus'
+import SegmentStopsCard from '@/components/devices/SegmentStopsCard'
 import { usePhoneWalkStatus } from '@/hooks/usePhoneWalkStatus'
 import { devicesService } from '../services/devices.service'
 
@@ -696,6 +697,11 @@ export default function BookingTrackingPage() {
             </Button>
           )}
         </div>
+      )}
+
+      {/* OI-154: stops of the chosen finished walk; the sitter can mark a forgotten «туалет» */}
+      {selectedSegment && selectedSegment.status === WalkSegmentStatus.COMPLETED && (
+        <SegmentStopsCard key={selectedSegment.id} segmentId={selectedSegment.id} />
       )}
 
       {/* Walks list */}

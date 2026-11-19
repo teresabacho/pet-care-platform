@@ -9,6 +9,7 @@ export const TRACK_COLOR = '#2563eb'
 export const TOILET_SOURCE_LABELS: Record<ToiletEventSource, string> = {
   [ToiletEventSource.BUTTON]: 'кнопка ситера',
   [ToiletEventSource.IMPORT]: 'журнал',
+  [ToiletEventSource.STOP]: 'позначено після прогулянки',
 }
 
 export function formatDuration(seconds: number): string {
