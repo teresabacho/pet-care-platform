@@ -12,6 +12,8 @@ import { ChatService } from '../chat/chat.service';
 import { ChatGateway } from '../chat/chat.gateway';
 import { BookingPricingService } from './booking-pricing.service';
 import { BookingReachabilityService } from './reachability/booking-reachability.service';
+import { GeoService } from '../geo/geo.service';
+import { BookingView, toBookingView } from './booking-view';
 
 @Injectable()
 export class BookingsService {
@@ -22,6 +24,7 @@ export class BookingsService {
         private readonly chatService: ChatService,
         private readonly chatGateway: ChatGateway,
         private readonly reachability: BookingReachabilityService,
+        private readonly geoService: GeoService,
         @InjectRepository(Pet)
         private readonly petRepo: Repository<Pet>,
     ) {}
@@ -119,16 +122,28 @@ export class BookingsService {
         return this.bookingsRepository.findByUser(userId);
     }
 
-    async getOne(id: string, userId: string): Promise<Booking> {
+    async getOne(id: string, userId: string): Promise<BookingView> {
         const booking = await this.bookingsRepository.findById(id);
         if (!booking) throw new NotFoundException('Замовлення не знайдено');
         if (booking.ownerId !== userId && booking.caretakerId !== userId) {
             throw new ForbiddenException('Немає доступу');
         }
-        return booking;
+        return toBookingView(booking, userId, this.geoService);
     }
 
-    async updateStatus(id: string, userId: string, dto: UpdateBookingStatusDto): Promise<Booking> {
+    async updateStatus(id: string, userId: string, dto: UpdateBookingStatusDto): Promise<BookingView> {
+        return toBookingView(await this.applyStatus(id, userId, dto), userId, this.geoService);
+    }
+
+    async confirmHandover(bookingId: string, userId: string): Promise<BookingView> {
+        return toBookingView(await this.applyHandover(bookingId, userId), userId, this.geoService);
+    }
+
+    async confirmReturn(bookingId: string, userId: string): Promise<BookingView> {
+        return toBookingView(await this.applyReturn(bookingId, userId), userId, this.geoService);
+    }
+
+    private async applyStatus(id: string, userId: string, dto: UpdateBookingStatusDto): Promise<Booking> {
         const booking = await this.bookingsRepository.findById(id);
         if (!booking) throw new NotFoundException('Замовлення не знайдено');
 
@@ -171,7 +186,7 @@ export class BookingsService {
         return this.bookingsRepository.updateStatus(id, dto.status);
     }
 
-    async confirmHandover(bookingId: string, userId: string): Promise<Booking> {
+    private async applyHandover(bookingId: string, userId: string): Promise<Booking> {
         const booking = await this.bookingsRepository.findById(bookingId);
         if (!booking) throw new NotFoundException('Замовлення не знайдено');
 
@@ -202,7 +217,7 @@ export class BookingsService {
         return updated;
     }
 
-    async confirmReturn(bookingId: string, userId: string): Promise<Booking> {
+    private async applyReturn(bookingId: string, userId: string): Promise<Booking> {
         const booking = await this.bookingsRepository.findById(bookingId);
         if (!booking) throw new NotFoundException('Замовлення не знайдено');
 

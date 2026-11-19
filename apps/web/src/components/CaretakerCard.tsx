@@ -8,7 +8,7 @@ import { useReverseGeocode } from '@/hooks/useReverseGeocode'
 import { PRICE_UNIT_LABELS } from '@/lib/caretaker-labels'
 import { chatService } from '../services/chat.service'
 import { useAuthStore } from '../store/authStore'
-import type { CaretakerProfile, ServiceOffering, User } from '../types'
+import type { PublicCaretakerProfile, ServiceOffering, UserPublic } from '../types'
 
 const SERVICE_TYPE_LABELS: Record<ServiceType, string> = {
   [ServiceType.WALKING]: 'Вигул',
@@ -21,7 +21,7 @@ const SERVICE_TYPE_LABELS: Record<ServiceType, string> = {
 export type CaretakerOffering = ServiceOffering
 
 export interface CaretakerCardData {
-  caretaker: CaretakerProfile & { user: User }
+  caretaker: PublicCaretakerProfile & { user: UserPublic }
   offerings: CaretakerOffering[]
 }
 
@@ -84,10 +84,10 @@ export default function CaretakerCard({
   const fullName =
     user.firstName || user.lastName
       ? `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim()
-      : user.email
+      : 'Доглядальник'
   const initials = (
-    (user.firstName?.[0] ?? '') + (user.lastName?.[0] ?? user.email[0])
-  ).toUpperCase()
+    (user.firstName?.[0] ?? '') + (user.lastName?.[0] ?? '')
+  ).toUpperCase() || '?'
 
   const offeringsWithPrice = offerings
     .map((o) => ({ offering: o, min: minPriceFromOffering(o) }))

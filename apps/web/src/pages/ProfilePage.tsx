@@ -15,7 +15,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { useAuthStore } from '../store/authStore'
 import { usersService } from '../services/users.service'
 import { petsService } from '../services/pets.service'
-import type { Pet, UserPublic } from '../types'
+import type { Pet, UserSelf } from '../types'
 
 const SPECIES_EMOJI: Record<string, string> = {
   dog: '🐕',
@@ -41,14 +41,14 @@ function pluralizeYears(n: number): string {
   return 'років'
 }
 
-function formatDisplayName(user: UserPublic): string {
+function formatDisplayName(user: UserSelf): string {
   const first = user.firstName ?? ''
   const lastInitial = user.lastName ? `${user.lastName[0]}.` : ''
   const composed = [first, lastInitial].filter(Boolean).join(' ').trim()
   return composed || user.email
 }
 
-function formatFullAddress(user: UserPublic | null): string | null {
+function formatFullAddress(user: UserSelf | null): string | null {
   if (!user) return null
   const parts: string[] = []
   if (user.street) parts.push(user.street)
@@ -98,13 +98,13 @@ function PetCard({ pet }: { pet: Pet }) {
 
 export default function ProfilePage() {
   const { user: authUser } = useAuthStore()
-  const [profile, setProfile] = useState<UserPublic | null>(null)
+  const [profile, setProfile] = useState<UserSelf | null>(null)
   const [pets, setPets] = useState<Pet[]>([])
   const [isLoading, setIsLoading] = useState(true)
 
   useEffect(() => {
     if (!authUser?.id) return
-    Promise.all([usersService.getById(authUser.id), petsService.getMyPets()])
+    Promise.all([usersService.getOwnProfile(authUser.id), petsService.getMyPets()])
       .then(([userData, petsData]) => {
         setProfile(userData)
         setPets(petsData)

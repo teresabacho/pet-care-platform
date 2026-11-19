@@ -16,11 +16,11 @@ interface ConversationsListProps {
 
 function fullName(p: ChatConversation['otherParticipant']): string {
   const name = `${p.firstName ?? ''} ${p.lastName ?? ''}`.trim()
-  return name || p.email
+  return name || 'Користувач'
 }
 
 function initials(p: ChatConversation['otherParticipant']): string {
-  const a = p.firstName?.[0] ?? p.email[0] ?? '?'
+  const a = p.firstName?.[0] ?? '?'
   const b = p.lastName?.[0] ?? ''
   return (a + b).toUpperCase()
 }

@@ -94,9 +94,24 @@ export interface CaretakerProfile {
   entrance: string | null
 }
 
-export interface UserPublic extends User {
+// GET /users/:id for yourself.
+export interface UserSelf extends User {
   caretakerProfile: CaretakerProfile | null
 }
+
+// Fields another person's profile may lack (OI-166): e-mail only comes for your own profile;
+// phone and the full address only for the other side of an accepted booking.
+type PrivateUserField = 'email' | 'phone' | 'street' | 'apartment' | 'floor' | 'entrance'
+type PrivateProfileField = 'street' | 'apartment' | 'floor' | 'entrance'
+
+export type PublicCaretakerProfile = Omit<CaretakerProfile, PrivateProfileField> &
+  Partial<Pick<CaretakerProfile, PrivateProfileField>>
+
+// GET /users/:id: the full account for yourself, a reduced one for everybody else.
+export type UserPublic = Omit<User, PrivateUserField | 'caretakerProfile'> &
+  Partial<Pick<User, PrivateUserField>> & {
+    caretakerProfile: PublicCaretakerProfile | null
+  }
 
 export interface Pet {
   id: string
@@ -240,8 +255,8 @@ export interface ServiceOffering {
 
 // Search result: ServiceOffering with nested caretaker + user (from backend join)
 export interface SearchResult extends ServiceOffering {
-  caretaker: CaretakerProfile & {
-    user: User
+  caretaker: PublicCaretakerProfile & {
+    user: UserPublic
   }
 }
 
@@ -345,7 +360,6 @@ export interface ChatConversation {
     id: string
     firstName: string | null
     lastName: string | null
-    email: string
     avatarUrl: string | null
   }
   lastMessage: ChatMessage | null

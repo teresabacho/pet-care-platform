@@ -6,6 +6,7 @@ import { CaretakerProfile } from './entities/caretaker-profile.entity';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { CreateCaretakerProfileDto } from './dto/create-caretaker-profile.dto';
 import { UpdateCaretakerProfileDto } from './dto/update-caretaker-profile.dto';
+import { CONTACT_BOOKING_STATUSES } from './public-profile.mapper';
 
 @Injectable()
 export class UsersRepository {
@@ -21,6 +22,21 @@ export class UsersRepository {
             where: { id },
             relations: ['caretakerProfile'],
         });
+    }
+
+    /**
+     * True when the two users are owner and caretaker of a booking the caretaker has accepted
+     * and that is not cancelled (CONFIRMED … COMPLETED): then they may see each other's contacts.
+     */
+    async haveAcceptedBooking(userA: string, userB: string): Promise<boolean> {
+        const rows: unknown[] = await this.userRepo.query(
+            `SELECT 1 FROM bookings
+              WHERE ((owner_id = $1 AND caretaker_id = $2) OR (owner_id = $2 AND caretaker_id = $1))
+                AND status = ANY($3)
+              LIMIT 1`,
+            [userA, userB, CONTACT_BOOKING_STATUSES],
+        );
+        return rows.length > 0;
     }
 
     async updateUser(id: string, dto: UpdateUserDto): Promise<User> {

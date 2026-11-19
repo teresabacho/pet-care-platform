@@ -17,6 +17,12 @@ import {
 } from './dto/update-service-offering.dto';
 import { SearchServicesDto } from './dto/search-services.dto';
 import { GeoService } from '../geo/geo.service';
+import {
+    PublicCaretakerProfile,
+    PublicUser,
+    toPublicCaretakerProfile,
+    toPublicUser,
+} from '../users/public-profile.mapper';
 import { ServiceTier } from './tiers/entities/service-tier.entity';
 import { ServiceTiersRepository } from './tiers/service-tiers.repository';
 import { SizeSurcharge } from './size-surcharges/entities/size-surcharge.entity';
@@ -55,6 +61,12 @@ const POLICY_FOR_TYPE: Record<ServiceType, PolicyKey> = {
     [ServiceType.VET_VISIT]: 'vetVisitPolicy',
 };
 
+/** An offering as public endpoints return it: the caretaker reduced to its public fields. */
+export type PublicCaretaker = PublicCaretakerProfile & { user?: PublicUser };
+export type PublicServiceOffering<T extends ServiceOffering> = Omit<T, 'caretaker'> & {
+    caretaker: PublicCaretaker | undefined;
+};
+
 @Injectable()
 export class ServicesService {
     constructor(
@@ -75,7 +87,7 @@ export class ServicesService {
         private readonly inclusionsRepo: ServiceInclusionsRepository,
     ) {}
 
-    async create(userId: string, dto: CreateServiceOfferingDto): Promise<ServiceOffering> {
+    async create(userId: string, dto: CreateServiceOfferingDto): Promise<PublicServiceOffering<ServiceOffering>> {
         const profile = await this.caretakerProfileRepo.findOne({ where: { userId } });
         if (!profile) {
             throw new NotFoundException('Спочатку створіть профіль виконавця');
@@ -150,21 +162,30 @@ export class ServicesService {
         return this.findById(offeringId);
     }
 
-    async findById(id: string): Promise<ServiceOffering> {
+    async findById(id: string): Promise<PublicServiceOffering<ServiceOffering>> {
         const offering = await this.servicesRepository.findById(id);
         if (!offering) {
             throw new NotFoundException('Послугу не знайдено');
         }
         const enriched = await this.enrichOne(offering);
-        return enriched;
+        return this.withPublicCaretaker(enriched);
     }
 
     async search(dto: SearchServicesDto) {
         const offerings = await this.servicesRepository.search(dto);
-        for (const offering of offerings) {
-            const cp = offering.caretaker;
+        const enriched = await Promise.all(offerings.map((o) => this.enrichOne(o)));
+        return enriched.map((o) => this.withPublicCaretaker(o));
+    }
+
+    /**
+     * Public endpoints embed the caretaker: only the whitelisted profile and user fields (no
+     * e-mail, phone or flat address, OI-166), coordinates obfuscated unless the address is public.
+     */
+    private withPublicCaretaker<T extends ServiceOffering>(offering: T): PublicServiceOffering<T> {
+        const { caretaker: cp, ...rest } = offering;
+        let caretaker: PublicCaretaker | undefined;
+        if (cp) {
             if (
-                cp &&
                 cp.addressIsPublic === false &&
                 cp.serviceLatitude !== null &&
                 cp.serviceLongitude !== null
@@ -177,8 +198,12 @@ export class ServicesService {
                 cp.serviceLatitude = obfuscated.latitude;
                 cp.serviceLongitude = obfuscated.longitude;
             }
+            caretaker = {
+                ...toPublicCaretakerProfile(cp),
+                ...(cp.user ? { user: toPublicUser(cp.user) } : {}),
+            };
         }
-        return Promise.all(offerings.map((o) => this.enrichOne(o)));
+        return { ...rest, caretaker };
     }
 
     async findByCaretaker(userId: string) {
@@ -194,7 +219,7 @@ export class ServicesService {
         id: string,
         userId: string,
         dto: UpdateServiceOfferingDto,
-    ): Promise<ServiceOffering> {
+    ): Promise<PublicServiceOffering<ServiceOffering>> {
         const offering = await this.servicesRepository.findById(id);
         if (!offering) {
             throw new NotFoundException('Послугу не знайдено');

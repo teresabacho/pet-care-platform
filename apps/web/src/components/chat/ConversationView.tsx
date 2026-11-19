@@ -44,11 +44,11 @@ const EMPTY_MESSAGES: ChatMessage[] = []
 
 function nameOf(p: ChatConversation['otherParticipant']): string {
   const name = `${p.firstName ?? ''} ${p.lastName ?? ''}`.trim()
-  return name || p.email
+  return name || 'Користувач'
 }
 
 function initialsOf(p: ChatConversation['otherParticipant']): string {
-  const a = p.firstName?.[0] ?? p.email[0] ?? '?'
+  const a = p.firstName?.[0] ?? '?'
   const b = p.lastName?.[0] ?? ''
   return (a + b).toUpperCase()
 }

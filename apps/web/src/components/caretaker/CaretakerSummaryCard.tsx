@@ -4,7 +4,7 @@ import { ServiceType } from '@pet-care/shared'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { cn } from '@/lib/utils'
 import AvailabilityCalendar from './AvailabilityCalendar'
-import type { CaretakerProfile, ServiceOffering, User } from '../../types'
+import type { PublicCaretakerProfile, ServiceOffering, UserPublic } from '../../types'
 
 const SERVICE_LABELS: Record<ServiceType, string> = {
   [ServiceType.WALKING]: 'Вигул',
@@ -15,8 +15,8 @@ const SERVICE_LABELS: Record<ServiceType, string> = {
 }
 
 interface CaretakerSummaryCardProps {
-  user: User
-  profile: CaretakerProfile
+  user: UserPublic
+  profile: PublicCaretakerProfile
   offerings: ServiceOffering[]
   onShowFullPricelist: () => void
   onMessage: () => void
@@ -38,10 +38,10 @@ export default function CaretakerSummaryCard({
   const fullName =
     user.firstName || user.lastName
       ? `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim()
-      : user.email
+      : 'Доглядальник'
   const initials = (
-    (user.firstName?.[0] ?? '') + (user.lastName?.[0] ?? user.email[0])
-  ).toUpperCase()
+    (user.firstName?.[0] ?? '') + (user.lastName?.[0] ?? '')
+  ).toUpperCase() || '?'
 
   // group offerings by serviceType — show min price per service from real tiers
   const minByService = new Map<ServiceType, number>()

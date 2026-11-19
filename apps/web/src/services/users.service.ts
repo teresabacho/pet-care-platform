@@ -1,6 +1,6 @@
 import { apiClient } from './api'
 import type { ServiceType } from '@pet-care/shared'
-import type { UserPublic, CaretakerProfile } from '../types'
+import type { UserPublic, UserSelf, CaretakerProfile } from '../types'
 
 interface AddressFieldsDto {
   country?: string
@@ -34,8 +34,14 @@ export const usersService = {
     return data
   },
 
-  async updateMe(dto: UpdateUserDto): Promise<UserPublic> {
-    const { data } = await apiClient.patch<UserPublic>('/users/me', dto)
+  // Your own profile: the same endpoint returns the full account to its owner.
+  async getOwnProfile(id: string): Promise<UserSelf> {
+    const { data } = await apiClient.get<UserSelf>(`/users/${id}`)
+    return data
+  },
+
+  async updateMe(dto: UpdateUserDto): Promise<UserSelf> {
+    const { data } = await apiClient.patch<UserSelf>('/users/me', dto)
     return data
   },
 

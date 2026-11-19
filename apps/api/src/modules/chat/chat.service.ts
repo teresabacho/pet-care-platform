@@ -26,7 +26,6 @@ export interface ConversationListItem {
         id: string;
         firstName: string | null;
         lastName: string | null;
-        email: string;
         avatarUrl: string | null;
     };
     lastMessage: Message | null;
@@ -100,7 +99,8 @@ export class ChatService {
         );
         const users = await this.userRepo.find({
             where: { id: In(otherIds) },
-            select: ['id', 'firstName', 'lastName', 'email', 'avatarUrl'],
+            // No e-mail: a chat partner sees name and avatar only (OI-166).
+            select: ['id', 'firstName', 'lastName', 'avatarUrl'],
         });
         const userById = new Map(users.map((u) => [u.id, u]));
 
@@ -116,7 +116,6 @@ export class ChatService {
                     id: otherId,
                     firstName: other?.firstName ?? null,
                     lastName: other?.lastName ?? null,
-                    email: other?.email ?? '',
                     avatarUrl: other?.avatarUrl ?? null,
                 },
                 lastMessage: r.lastMessage,

@@ -5,6 +5,8 @@ import { UpdateUserDto } from './dto/update-user.dto';
 import { CreateCaretakerProfileDto } from './dto/create-caretaker-profile.dto';
 import { UpdateCaretakerProfileDto } from './dto/update-caretaker-profile.dto';
 import { GeoService } from '../geo/geo.service';
+import { User } from '../auth/entities/user.entity';
+import { ProfileView, PublicUser, toPublicUser } from './public-profile.mapper';
 
 @Injectable()
 export class UsersService {
@@ -13,19 +15,32 @@ export class UsersService {
         private readonly geoService: GeoService,
     ) {}
 
-    async getPublicProfile(id: string, viewerId?: string) {
+    /**
+     * GET /users/:id. The person themself gets the full account; the other side of an accepted
+     * booking gets phone and full address (CONTACT); everyone else, also anonymous callers, only
+     * the public whitelist with obfuscated coordinates (OI-166). E-mail goes to nobody else.
+     */
+    async getPublicProfile(id: string, viewerId?: string): Promise<User | PublicUser> {
         const user = await this.usersRepository.findUserById(id);
         // Staff accounts ([L]) have no public profile.
         if (!user || !isMemberAccount(user)) {
             throw new NotFoundException('Користувача не знайдено');
         }
+        if (viewerId !== undefined && viewerId === user.id) {
+            return user;
+        }
+
+        const isContact =
+            viewerId !== undefined &&
+            (await this.usersRepository.haveAcceptedBooking(viewerId, user.id));
+        if (isContact) {
+            return toPublicUser(user, ProfileView.CONTACT);
+        }
 
         const profile = user.caretakerProfile;
-        const isOwner = viewerId !== undefined && viewerId === user.id;
         if (
             profile &&
             profile.addressIsPublic === false &&
-            !isOwner &&
             profile.serviceLatitude !== null &&
             profile.serviceLongitude !== null
         ) {
@@ -37,8 +52,7 @@ export class UsersService {
             profile.serviceLatitude = obfuscated.latitude;
             profile.serviceLongitude = obfuscated.longitude;
         }
-
-        return user;
+        return toPublicUser(user, ProfileView.PUBLIC);
     }
 
     updateUser(userId: string, dto: UpdateUserDto) {

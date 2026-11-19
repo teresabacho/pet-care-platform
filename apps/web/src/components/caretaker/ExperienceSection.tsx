@@ -2,7 +2,7 @@ import { ServiceType } from '@pet-care/shared'
 import { Briefcase } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { SKILL_LABELS } from '@/lib/caretaker-labels'
-import type { CaretakerProfile, ServiceOffering } from '../../types'
+import type { PublicCaretakerProfile, ServiceOffering } from '../../types'
 
 const SERVICE_LABELS: Record<ServiceType, string> = {
   [ServiceType.WALKING]: 'вигулу',
@@ -13,7 +13,7 @@ const SERVICE_LABELS: Record<ServiceType, string> = {
 }
 
 interface ExperienceSectionProps {
-  profile: CaretakerProfile
+  profile: PublicCaretakerProfile
   offering: ServiceOffering
   className?: string
 }
