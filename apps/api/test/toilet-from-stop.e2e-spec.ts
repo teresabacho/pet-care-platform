@@ -26,7 +26,6 @@ describe('Toilet from a stop after the walk (e2e)', () => {
     let segmentId: string;
     let otherSegmentId: string;
     let walk: DemoWalk;
-    const savedEnv = { file: process.env.WALK_PRIVACY_FILE, mode: process.env.WALK_PRIVACY };
 
     const server = () => app.getHttpServer();
     const auth = (u: TestUser) => ({ Authorization: `Bearer ${u.token}` });
@@ -60,8 +59,6 @@ describe('Toilet from a stop after the walk (e2e)', () => {
     }
 
     beforeAll(async () => {
-        process.env.WALK_PRIVACY_FILE = 'test/does-not-exist.json';
-        delete process.env.WALK_PRIVACY;
         app = await createE2eApp();
         dataSource = app.get(DataSource);
         walk = buildDemoWalk(new Date(Date.now() - 3 * 3600_000));
@@ -74,9 +71,6 @@ describe('Toilet from a stop after the walk (e2e)', () => {
     });
 
     afterAll(async () => {
-        process.env.WALK_PRIVACY_FILE = savedEnv.file;
-        if (savedEnv.mode === undefined) delete process.env.WALK_PRIVACY;
-        else process.env.WALK_PRIVACY = savedEnv.mode;
         await cleanupTrackingFixture(dataSource, fx);
         await cleanupTrackingFixture(dataSource, other);
         await app.close();

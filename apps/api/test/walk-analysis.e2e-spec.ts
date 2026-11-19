@@ -5,7 +5,6 @@ import { PositionSource, ToiletEventSource, WalkAnalysisDto } from '@pet-care/sh
 import { DevicePositionsRepository } from '../src/modules/devices/device-positions.repository';
 import { ToiletEventsService } from '../src/modules/devices/toilet-events.service';
 import { buildDemoWalk, DemoWalk } from '../src/modules/devices/analysis/demo-walk';
-import { haversineM } from '../src/modules/devices/analysis/geo';
 import {
     cleanupTrackingFixture,
     createE2eApp,
@@ -21,7 +20,7 @@ const uid = (): string => `TEST${Date.now()}${Math.floor(Math.random() * 1e6)}`;
 
 /**
  * [I] walk analysis: GET /devices/:id/walk-analysis — stops + «туалет» on the caller's visible
- * track, the same access rules as the track, privacy zones cut on the server.
+ * track, the same access rules as the track.
  */
 describe('Walk analysis: stops and toilets on the track (e2e)', () => {
     let app: INestApplication;
@@ -32,7 +31,6 @@ describe('Walk analysis: stops and toilets on the track (e2e)', () => {
     let walk: DemoWalk;
     let range: { from: string; to: string };
     const externalId = uid();
-    const savedEnv = { file: process.env.WALK_PRIVACY_FILE, mode: process.env.WALK_PRIVACY };
 
     const server = () => app.getHttpServer();
     const auth = (u: TestUser) => ({ Authorization: `Bearer ${u.token}` });
@@ -42,9 +40,6 @@ describe('Walk analysis: stops and toilets on the track (e2e)', () => {
     };
 
     beforeAll(async () => {
-        // Never pick up a developer's local privacy file in tests.
-        process.env.WALK_PRIVACY_FILE = 'test/does-not-exist.json';
-        delete process.env.WALK_PRIVACY;
         app = await createE2eApp();
         dataSource = app.get(DataSource);
         fx = await createTrackingFixture(app, 'walkstops');
@@ -74,9 +69,6 @@ describe('Walk analysis: stops and toilets on the track (e2e)', () => {
     });
 
     afterAll(async () => {
-        process.env.WALK_PRIVACY_FILE = savedEnv.file;
-        if (savedEnv.mode === undefined) delete process.env.WALK_PRIVACY;
-        else process.env.WALK_PRIVACY = savedEnv.mode;
         await dataSource.query('DELETE FROM devices WHERE id = ANY($1)', [[trackerId, demoId].filter(Boolean)]);
         await cleanupTrackingFixture(dataSource, fx);
         await app.close();
@@ -95,7 +87,7 @@ describe('Walk analysis: stops and toilets on the track (e2e)', () => {
         );
         expect(body.toilets.map((t) => t.stopIndex)).toEqual([0, 1, 2]);
         expect(body.stops.filter((s) => s.toiletIds.length > 0)).toHaveLength(3);
-        expect(body.privacy).toEqual({ applied: false, radiusM: null, hiddenPoints: 0, hiddenStops: 0, hiddenToilets: 0 });
+        expect(body).not.toHaveProperty('privacy');
         expect(body.segments.flat()).toHaveLength(walk.positions.length - walk.jumps);
     });
 
@@ -121,38 +113,14 @@ describe('Walk analysis: stops and toilets on the track (e2e)', () => {
         expect(body.stops.length).toBeLessThan(4);
     });
 
-    it('privacy on: nothing within 200 m of the walk start / end leaves the server', async () => {
-        process.env.WALK_PRIVACY = '1';
-        try {
-            const body = (await get(fx.owner).expect(200)).body as WalkAnalysisDto;
-            expect(body.privacy.applied).toBe(true);
-            expect(body.privacy.radiusM).toBe(200);
-            expect(body.privacy.hiddenPoints).toBeGreaterThan(0);
-            const first = walk.positions[0];
-            const lastP = walk.positions[walk.positions.length - 1];
-            for (const p of body.segments.flat()) {
-                expect(haversineM(p.latitude, p.longitude, first.latitude, first.longitude)).toBeGreaterThan(200);
-                expect(haversineM(p.latitude, p.longitude, lastP.latitude, lastP.longitude)).toBeGreaterThan(200);
-            }
-            for (const s of body.stops) {
-                expect(haversineM(s.latitude, s.longitude, first.latitude, first.longitude)).toBeGreaterThan(200);
-            }
-            expect(body.stops.length + body.privacy.hiddenStops).toBe(4);
-        } finally {
-            delete process.env.WALK_PRIVACY;
-        }
-    });
-
-    it('a purely synthetic demo walk (source DEMO) is shown whole even with privacy on', async () => {
+    it('a synthetic demo walk (source DEMO) is analysed whole, start and end included', async () => {
         demoId = await registerTracker(app, fx.owner.id, uid(), undefined);
         await app.get(DevicePositionsRepository).insertMany(demoId, PositionSource.DEMO, walk.positions);
-        process.env.WALK_PRIVACY = '1';
-        try {
-            const body = (await get(fx.owner, range, demoId).expect(200)).body as WalkAnalysisDto;
-            expect(body.privacy.applied).toBe(false);
-            expect(body.stops).toHaveLength(4);
-        } finally {
-            delete process.env.WALK_PRIVACY;
-        }
+        const body = (await get(fx.owner, range, demoId).expect(200)).body as WalkAnalysisDto;
+        expect(body.stops).toHaveLength(4);
+        const shown = body.segments.flat();
+        expect(shown).toHaveLength(walk.positions.length - walk.jumps);
+        expect(shown[0].fixTime).toBe(walk.positions[0].fixTime.toISOString());
+        expect(shown[shown.length - 1].fixTime).toBe(walk.positions[walk.positions.length - 1].fixTime.toISOString());
     });
 });

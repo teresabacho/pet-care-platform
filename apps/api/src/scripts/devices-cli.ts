@@ -377,9 +377,7 @@ async function main(): Promise<void> {
                     `walk-stops: device=${device.name} fixes=${a.totalPoints} removed-by-speed=${a.removedBySpeed} ` +
                         `interval=${a.params.intervalS}s min-points=${a.params.minPoints} stops=${a.stops.length} ` +
                         `with-toilet=${a.stops.filter((s) => s.toiletIds.length).length} toilets=${a.toilets.length} ` +
-                        `toilets-in-stops=${a.toilets.filter((t) => t.stopIndex !== null).length} ` +
-                        `privacy=${a.privacy.applied ? `on(${a.privacy.radiusM} m)` : 'off'} hidden[points=${a.privacy.hiddenPoints} ` +
-                        `stops=${a.privacy.hiddenStops} toilets=${a.privacy.hiddenToilets}]`,
+                        `toilets-in-stops=${a.toilets.filter((t) => t.stopIndex !== null).length}`,
                 );
                 for (const s of a.stops) {
                     console.log(`  stop ${localTime(s.startTime)} ${Math.round(s.durationS)} s${s.toiletIds.length ? ' toilet' : ''}`);
@@ -387,7 +385,7 @@ async function main(): Promise<void> {
                 break;
             }
             case 'demo-walk': {
-                // [I]: a synthetic walk in a Lviv park (+ «туалет» notes) for a privacy-safe demo.
+                // [I]: a synthetic walk in a Lviv park (+ «туалет» notes) for a demo without real data.
                 if (!values.device) throw new Error(USAGE);
                 const [device] = await importer.resolveDevices(values.device);
                 const [{ n: realRows }] = (await app

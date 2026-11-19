@@ -2,7 +2,6 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { cleanTrack, AnalysisPoint } from './track-cleaning';
 import { detectStops, DEFAULT_STOP_PARAMS, minPointsFor, medianIntervalS } from './stop-detection';
-import { isHidden, loadPrivacyZones, parsePrivacyZones, privateCentres, splitWalks } from './privacy-zones';
 import { buildDemoWalk } from './demo-walk';
 
 /**
@@ -86,39 +85,6 @@ describe('track cleaning: parity with the Python speed filter', () => {
         ]);
         expect(cleaned.map((p) => p.t)).toEqual([0, 40]);
         expect(removedSanity).toBe(4);
-    });
-});
-
-describe('privacy zones', () => {
-    it('reads both file shapes; radius at least 200 m', () => {
-        const a = parsePrivacyZones({ radius_m: 300, points: [{ lat: 49.8, lon: 24 }] });
-        expect(a).toEqual({ radiusM: 300, hideWalkEnds: true, points: [{ lat: 49.8, lon: 24 }] });
-        const b = parsePrivacyZones({ home: { lat: 49.8, lon: 24, trim_m: 150 }, private_points: [{ lat: 49.81, lng: 24.01 }] });
-        expect(b.radiusM).toBe(200);
-        expect(b.points).toHaveLength(2);
-        expect(parsePrivacyZones({ hide_walk_ends: false }).hideWalkEnds).toBe(false);
-    });
-
-    it('is off without a file, on with WALK_PRIVACY=1, fails closed on a broken file', () => {
-        expect(loadPrivacyZones({ file: 'does-not-exist.json' })).toBeNull();
-        expect(loadPrivacyZones({ file: 'does-not-exist.json', mode: '1' })).toEqual({ radiusM: 200, hideWalkEnds: true, points: [] });
-        expect(loadPrivacyZones({ file: __filename })).toEqual({ radiusM: 200, hideWalkEnds: true, points: [] });
-        expect(loadPrivacyZones({ file: __filename, mode: '0' })).toBeNull();
-    });
-
-    it('hides the start and end of every walk and private points, keeps the middle', () => {
-        const walk = buildDemoWalk(new Date('2030-01-01T10:00:00Z'));
-        const pts = walk.positions.map((p) => ({ t: p.fixTime.getTime() / 1000, lat: p.latitude, lon: p.longitude }));
-        const second = pts.map((p) => ({ ...p, t: p.t + 3600 }));
-        expect(splitWalks([...pts, ...second])).toHaveLength(2);
-        const zones = parsePrivacyZones({ points: [pts[Math.floor(pts.length / 2)]] });
-        const centres = privateCentres(pts, zones);
-        expect(centres).toHaveLength(3);
-        const hidden = pts.filter((p) => isHidden(p, centres, zones.radiusM));
-        expect(isHidden(pts[0], centres, 200)).toBe(true);
-        expect(isHidden(pts[pts.length - 1], centres, 200)).toBe(true);
-        expect(hidden.length).toBeGreaterThan(0);
-        expect(hidden.length).toBeLessThan(pts.length);
     });
 });
 

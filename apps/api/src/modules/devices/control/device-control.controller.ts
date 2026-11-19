@@ -129,7 +129,7 @@ export class DeviceControlController {
         summary:
             'Аналіз прогулянки: очищений трек, зупинки (собака стояла ≥ 30 с у радіусі 10 м) і «туалети» за проміжок до 26 год; ті самі правила доступу, що й для маршруту',
     })
-    @ApiResponse({ status: 200, description: 'Трек частинами, зупинки, туалети; приватні зони вже вирізано' })
+    @ApiResponse({ status: 200, description: 'Трек частинами, зупинки, туалети' })
     @ApiResponse({ status: 400, description: 'Некоректний проміжок або параметри' })
     @ApiResponse({ status: 403, description: 'Немає доступу до координат' })
     @ApiResponse({ status: 404, description: 'Пристрій не знайдено' })
