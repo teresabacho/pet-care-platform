@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import { addBaseTileLayer } from '@/lib/map-tiles'
+import { addBaseLayer } from '@/lib/map-tiles'
 import { MapPin } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { CaretakerProfile } from '../../types'
@@ -56,7 +56,7 @@ export default function LocationSection({ profile, className }: LocationSectionP
       scrollWheelZoom: false,
     }).setView([lat, lng], radiusKm > 0 ? Math.max(10, 14 - Math.log2(radiusKm)) : 13)
 
-    addBaseTileLayer(map)
+    addBaseLayer(map)
 
     L.marker([lat, lng]).addTo(map)
     if (radiusKm > 0) {

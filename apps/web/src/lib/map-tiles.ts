@@ -2,7 +2,29 @@ import L from 'leaflet'
 import type { StyleSpecification } from 'maplibre-gl'
 
 /**
- * Base map for every Leaflet map in the app — change the tile source here only.
+ * Base map for every Leaflet map in the app. Every map calls `addBaseLayer(map)` and nothing else,
+ * so the background is chosen in one place.
+ *
+ * Switch (build time): `VITE_MAP_HIDE_LABELS=1` → label-free base map on ALL maps (for showing real
+ * walk tracks in public, e.g. the defense). Unset / anything else → normal OpenStreetMap tiles with
+ * street and city names (the product default).
+ */
+export function isHideLabelsOn(value: string | undefined): boolean {
+  return value === '1' || value?.toLowerCase() === 'true'
+}
+
+export const MAP_HIDE_LABELS: boolean = isHideLabelsOn(import.meta.env.VITE_MAP_HIDE_LABELS)
+
+/**
+ * Adds the app's base map to `map`: OpenStreetMap with labels by default, the label-free map when
+ * the switch is on. The label-free map arrives asynchronously; `map.remove()` cleans up either one.
+ */
+export function addBaseLayer(map: L.Map): void {
+  if (MAP_HIDE_LABELS) void addLabelFreeBaseLayer(map)
+  else addBaseTileLayer(map)
+}
+
+/**
  * OpenStreetMap's standard tiles: no API key; their tile usage policy asks for the
  * attribution below and no bulk downloading (normal interactive use is fine).
  */
@@ -13,13 +35,13 @@ export const BASE_TILE_OPTIONS: L.TileLayerOptions = {
   maxZoom: 19,
 }
 
-/** Adds the app's base tile layer to `map` and returns it. */
+/** Adds the labelled OpenStreetMap tile layer to `map` and returns it. Use `addBaseLayer` in maps. */
 export function addBaseTileLayer(map: L.Map): L.TileLayer {
   return L.tileLayer(BASE_TILE_URL, BASE_TILE_OPTIONS).addTo(map)
 }
 
 /**
- * Label-free base map for walk maps shown in public (the defense): no street, city or place names,
+ * Label-free base map, used on every map when the switch is on (walk maps shown in public): no street, city or place names,
  * no icons. OpenFreeMap's Positron vector style with every `symbol` layer (all text and icons)
  * removed, drawn by MapLibre GL inside Leaflet. OpenFreeMap needs no key or account and has no
  * usage limits; the data is OpenStreetMap (ODbL) in the OpenMapTiles schema (CC-BY), so the
@@ -41,7 +63,8 @@ export function withoutLabels(style: StyleSpecification): StyleSpecification {
 }
 
 /**
- * Adds the label-free base map to `map` (MapLibre is loaded only here, on demand). If WebGL or the
+ * Adds the label-free base map to `map`. MapLibre is loaded only here, on demand, so with the
+ * switch off it is never downloaded. If WebGL or the
  * style is unavailable the map stays without a background — never falls back to labelled tiles.
  * Returns a function that removes the layer.
  */

@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import type { WalkAnalysisDto } from '@pet-care/shared'
-import { addLabelFreeBaseLayer } from '@/lib/map-tiles'
+import { addBaseLayer } from '@/lib/map-tiles'
 import { formatTime } from '@/lib/device-labels'
 import {
   STOP_COLOR,
@@ -48,8 +48,8 @@ interface WalkStopsMapProps {
 
 /**
  * Leaflet map of one walk: track pieces, numbered stops (circle = stop radius) and «туалет» drops.
- * The background never has street or place names: real walks are shown in public (the defense),
- * so the label-free base map is the only one here, not a toggle that could be forgotten.
+ * The background follows the app-wide switch (see `addBaseLayer`): labelled by default,
+ * label-free when VITE_MAP_HIDE_LABELS=1.
  */
 export default function WalkStopsMap({ analysis, activeStop, onPickStop, className }: WalkStopsMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
@@ -64,18 +64,11 @@ export default function WalkStopsMap({ analysis, activeStop, onPickStop, classNa
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return
     const map = L.map(containerRef.current, { zoomControl: true }).setView(LVIV, 12)
-    let removeBase: (() => void) | null = null
-    let disposed = false
-    addLabelFreeBaseLayer(map).then((remove) => {
-      if (disposed) remove()
-      else removeBase = remove
-    })
+    addBaseLayer(map)
     layerRef.current = L.layerGroup().addTo(map)
     mapRef.current = map
     const t = setTimeout(() => map.invalidateSize(), 100)
     return () => {
-      disposed = true
-      removeBase?.()
       clearTimeout(t)
       // A new map instance (re-mount) must fit the walk again.
       fittedKey.current = ''

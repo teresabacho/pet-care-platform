@@ -3,6 +3,7 @@ import { Droplets, Loader2, Undo2 } from 'lucide-react'
 import type { SegmentStopsDto } from '@pet-care/shared'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { MAP_HIDE_LABELS } from '@/lib/map-tiles'
 import { deviceErrorMessage, formatTime } from '@/lib/device-labels'
 import { STOP_COLOR, STOP_TOILET_COLOR, TOILET_COLOR, TOILET_SOURCE_LABELS, formatDuration } from '@/lib/walk-stops'
 import { trackingService } from '@/services/tracking.service'
@@ -108,7 +109,7 @@ export default function SegmentStopsCard({ segmentId }: SegmentStopsCardProps) {
           <span className="inline-flex items-center gap-1.5"><Dot color={STOP_COLOR} /> зупинка</span>
           <span className="inline-flex items-center gap-1.5"><Dot color={STOP_TOILET_COLOR} /> зупинка з туалетом</span>
           <span className="inline-flex items-center gap-1.5"><Dot color={TOILET_COLOR} round={false} /> туалет</span>
-          <span>карта без назв вулиць</span>
+          {MAP_HIDE_LABELS && <span>карта без назв вулиць</span>}
         </div>
       )}
 

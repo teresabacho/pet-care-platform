@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import { addBaseTileLayer } from '@/lib/map-tiles'
+import { addBaseLayer } from '@/lib/map-tiles'
 import { Loader2, MapPin } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { geocodingService, type GeocodeResult } from '@/services/geocoding.service'
@@ -65,7 +65,7 @@ export function BookingLocationPicker({ value, onChange }: BookingLocationPicker
       value ? [value.latitude, value.longitude] : DEFAULT_CENTER,
       DEFAULT_ZOOM,
     )
-    addBaseTileLayer(map)
+    addBaseLayer(map)
 
     map.on('click', async (e: L.LeafletMouseEvent) => {
       const { lat, lng } = e.latlng

@@ -6,6 +6,7 @@
 # Optional (written to host.conf on the server; empty = off):
 #   FORWARD_TRACCAR_HOST=demo.traccar.org  copy every device message to Traccar (transition period, [K1])
 #   SKIP_BUILD=1   reuse the last API image;  SKIP_WEB=1  keep the site that is already on the server
+#   MAP_HIDE_LABELS=1  build the site with every map free of street and city names (demo); default 0 = normal maps
 # The web is built with VITE_API_URL=/api (same origin; Caddy routes /api/* to the API, see Caddyfile).
 # Platform admins are set with the devices CLI on the server ([K2]):
 #   docker compose exec api node dist/scripts/devices-cli.js promote --email <user> --role ADMIN
@@ -18,6 +19,11 @@ SSH=(ssh -i "$SSH_KEY" -o BatchMode=yes "$TARGET")
 APP_DIR=/opt/petcare
 HERE=$(cd "$(dirname "$0")" && pwd)
 FORWARD_TRACCAR_HOST=${FORWARD_TRACCAR_HOST:-}
+MAP_HIDE_LABELS=${MAP_HIDE_LABELS:-0}
+case "$MAP_HIDE_LABELS" in
+    0|1) ;;
+    *) echo "MAP_HIDE_LABELS: use 0 or 1" >&2; exit 1 ;;
+esac
 case "$FORWARD_TRACCAR_HOST" in
     *[!A-Za-z0-9.-]*) echo "FORWARD_TRACCAR_HOST: unexpected characters" >&2; exit 1 ;;
 esac
@@ -27,7 +33,9 @@ if [ "${SKIP_BUILD:-0}" != "1" ]; then
 fi
 if [ "${SKIP_WEB:-0}" != "1" ]; then
     (cd "$HERE/../packages/shared" && pnpm -s run build)
-    (cd "$HERE/../apps/web" && VITE_API_URL=/api pnpm -s run build)
+    # Passed explicitly, so a local web env file can never switch the label-free maps on by accident.
+    echo "web build: MAP_HIDE_LABELS=$MAP_HIDE_LABELS"
+    (cd "$HERE/../apps/web" && VITE_API_URL=/api VITE_MAP_HIDE_LABELS=$MAP_HIDE_LABELS pnpm -s run build)
 fi
 
 "${SSH[@]}" 'bash -s' < "$HERE/setup-server.sh"

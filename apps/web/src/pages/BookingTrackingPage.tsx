@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import { addBaseTileLayer } from '@/lib/map-tiles'
+import { addBaseLayer } from '@/lib/map-tiles'
 import {
   ArrowLeft,
   Loader2,
@@ -339,7 +339,7 @@ export default function BookingTrackingPage() {
     if (loading || !booking || !session) return
     if (!mapRef.current || mapInstance.current) return
     const map = L.map(mapRef.current).setView(defaultCenter, 13)
-    addBaseTileLayer(map)
+    addBaseLayer(map)
     trackLayer.current = L.layerGroup().addTo(map)
     mapInstance.current = map
     setTimeout(() => map.invalidateSize(), 100)

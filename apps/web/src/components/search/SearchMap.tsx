@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import { addBaseTileLayer } from '../../lib/map-tiles'
+import { addBaseLayer } from '../../lib/map-tiles'
 import type { SearchResult } from '../../types'
 
 // Fix Leaflet default marker icon broken by Vite asset bundling
@@ -42,7 +42,7 @@ export default function SearchMap({ centerLat, centerLng, radiusKm, results, hig
     if (!mapRef.current || mapInstance.current) return
 
     const map = L.map(mapRef.current).setView([DEFAULT_LAT, DEFAULT_LNG], DEFAULT_ZOOM)
-    addBaseTileLayer(map)
+    addBaseLayer(map)
 
     markersLayer.current = L.layerGroup().addTo(map)
     mapInstance.current = map
