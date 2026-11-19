@@ -99,8 +99,8 @@ export interface UserSelf extends User {
   caretakerProfile: CaretakerProfile | null
 }
 
-// Fields another person's profile may lack (OI-166): e-mail only comes for your own profile;
-// phone and the full address only for the other side of an accepted booking.
+// Fields another person's profile may lack (OI-166): e-mail only for yourself and your booking
+// partners; phone and the full address only for the other side of an accepted booking.
 type PrivateUserField = 'email' | 'phone' | 'street' | 'apartment' | 'floor' | 'entrance'
 type PrivateProfileField = 'street' | 'apartment' | 'floor' | 'entrance'
 
@@ -360,6 +360,7 @@ export interface ChatConversation {
     id: string
     firstName: string | null
     lastName: string | null
+    email: string
     avatarUrl: string | null
   }
   lastMessage: ChatMessage | null

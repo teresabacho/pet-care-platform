@@ -6,12 +6,20 @@ import { CaretakerProfile } from './entities/caretaker-profile.entity';
  * How much of another person's profile a viewer may see.
  * - PUBLIC: anyone, also without login (search, caretaker page, reviews).
  * - CONTACT: the other side of an accepted booking — adds phone and the full address.
- * E-mail is never part of either view; only the person themself gets it (the full entity).
+ * E-mail: never in the PUBLIC view; booking and chat partners keep seeing it, see
+ * PARTNERS_SEE_EMAIL.
  */
 export enum ProfileView {
     PUBLIC = 'PUBLIC',
     CONTACT = 'CONTACT',
 }
+
+/**
+ * The one switch for e-mail between partners: true = the other side of a booking (any status)
+ * and a chat partner see the e-mail, as before OI-166. Hiding it is a later idea
+ * then set this to false.
+ */
+export const PARTNERS_SEE_EMAIL = true;
 
 /** Booking statuses in which owner and caretaker see each other's phone and full address. */
 export const CONTACT_BOOKING_STATUSES: readonly BookingStatus[] = [
@@ -58,6 +66,8 @@ export interface PublicUser {
     city: string | null;
     createdAt: Date;
     caretakerProfile?: PublicCaretakerProfile | null;
+    /** Only with `withEmail` (booking partners, see PARTNERS_SEE_EMAIL). */
+    email?: string;
     /** CONTACT view only. */
     phone?: string | null;
     street?: string | null;
@@ -106,8 +116,15 @@ export function toPublicCaretakerProfile(
     return result;
 }
 
-/** Whitelist of user fields; never e-mail, password or token hashes, platform role. */
-export function toPublicUser(user: User, view: ProfileView = ProfileView.PUBLIC): PublicUser {
+/**
+ * Whitelist of user fields; never password or token hashes or the platform role. E-mail only
+ * when `withEmail` is set (booking partners).
+ */
+export function toPublicUser(
+    user: User,
+    view: ProfileView = ProfileView.PUBLIC,
+    options: { withEmail?: boolean } = {},
+): PublicUser {
     const result: PublicUser = {
         id: user.id,
         role: user.role,
@@ -122,6 +139,9 @@ export function toPublicUser(user: User, view: ProfileView = ProfileView.PUBLIC)
         result.caretakerProfile = user.caretakerProfile
             ? toPublicCaretakerProfile(user.caretakerProfile, view)
             : null;
+    }
+    if (options.withEmail) {
+        result.email = user.email;
     }
     if (view === ProfileView.CONTACT) {
         result.phone = user.phone ?? null;

@@ -6,7 +6,7 @@ import { CreateCaretakerProfileDto } from './dto/create-caretaker-profile.dto';
 import { UpdateCaretakerProfileDto } from './dto/update-caretaker-profile.dto';
 import { GeoService } from '../geo/geo.service';
 import { User } from '../auth/entities/user.entity';
-import { ProfileView, PublicUser, toPublicUser } from './public-profile.mapper';
+import { PARTNERS_SEE_EMAIL, ProfileView, PublicUser, toPublicUser } from './public-profile.mapper';
 
 @Injectable()
 export class UsersService {
@@ -18,7 +18,8 @@ export class UsersService {
     /**
      * GET /users/:id. The person themself gets the full account; the other side of an accepted
      * booking gets phone and full address (CONTACT); everyone else, also anonymous callers, only
-     * the public whitelist with obfuscated coordinates (OI-166). E-mail goes to nobody else.
+     * the public whitelist with obfuscated coordinates (OI-166). Booking partners also keep the
+     * e-mail while PARTNERS_SEE_EMAIL is on; strangers never get it.
      */
     async getPublicProfile(id: string, viewerId?: string): Promise<User | PublicUser> {
         const user = await this.usersRepository.findUserById(id);
@@ -34,7 +35,7 @@ export class UsersService {
             viewerId !== undefined &&
             (await this.usersRepository.haveAcceptedBooking(viewerId, user.id));
         if (isContact) {
-            return toPublicUser(user, ProfileView.CONTACT);
+            return toPublicUser(user, ProfileView.CONTACT, { withEmail: PARTNERS_SEE_EMAIL });
         }
 
         const profile = user.caretakerProfile;

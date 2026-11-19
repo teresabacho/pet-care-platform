@@ -15,8 +15,8 @@ import {
  * the street address to strangers. Rules:
  * - anyone (also anonymous): name, avatar, city, caretaker profile without the flat address;
  * - the person themself: the full account;
- * - owner and caretaker of an accepted booking (CONFIRMED … COMPLETED): phone and full address,
- *   still no e-mail.
+ * - owner and caretaker of an accepted booking (CONFIRMED … COMPLETED): phone and full address;
+ * - booking partners keep seeing each other's e-mail (PARTNERS_SEE_EMAIL), strangers never.
  */
 describe('Profile privacy (e2e)', () => {
     let app: INestApplication;
@@ -39,8 +39,11 @@ describe('Profile privacy (e2e)', () => {
     const PRIVATE_USER_FIELDS = ['email', 'phone', 'street', 'apartment', 'floor', 'entrance'];
     const FLAT_FIELDS = ['street', 'apartment', 'floor', 'entrance'];
 
-    function expectNoPrivateFields(user: Record<string, unknown>): void {
-        for (const field of PRIVATE_USER_FIELDS) expect(user).not.toHaveProperty(field);
+    function expectNoPrivateFields(user: Record<string, unknown>, allowEmail = false): void {
+        for (const field of PRIVATE_USER_FIELDS) {
+            if (field === 'email' && allowEmail) continue;
+            expect(user).not.toHaveProperty(field);
+        }
         expect(user).not.toHaveProperty('passwordHash');
         expect(user).not.toHaveProperty('refreshTokenHash');
         expect(user).not.toHaveProperty('platformRole');
@@ -185,12 +188,13 @@ describe('Profile privacy (e2e)', () => {
     });
 
     describe('GET /bookings/:id — the other side', () => {
-        it('PENDING: neither side sees the other one’s e-mail, phone or address', async () => {
+        it('PENDING: neither side sees the other one’s phone or address (e-mail stays)', async () => {
             const asOwner = await request(app.getHttpServer())
                 .get(`/bookings/${bookingId}`)
                 .set('Authorization', `Bearer ${fx.owner.token}`)
                 .expect(200);
-            expectNoPrivateFields(asOwner.body.caretaker);
+            expectNoPrivateFields(asOwner.body.caretaker, true);
+            expect(asOwner.body.caretaker.email).toBe(fx.caretaker.email);
             // The viewer's own account stays complete.
             expect(asOwner.body.owner.email).toBe(fx.owner.email);
 
@@ -198,10 +202,10 @@ describe('Profile privacy (e2e)', () => {
                 .get(`/bookings/${bookingId}`)
                 .set('Authorization', `Bearer ${fx.caretaker.token}`)
                 .expect(200);
-            expectNoPrivateFields(asCaretaker.body.owner);
+            expectNoPrivateFields(asCaretaker.body.owner, true);
         });
 
-        it('after the caretaker accepts: phone and full address, still no e-mail', async () => {
+        it('after the caretaker accepts: phone and full address', async () => {
             await request(app.getHttpServer())
                 .patch(`/bookings/${bookingId}/status`)
                 .set('Authorization', `Bearer ${fx.caretaker.token}`)
@@ -215,23 +219,26 @@ describe('Profile privacy (e2e)', () => {
             expect(asOwner.body.caretaker).toMatchObject({ phone: caretakerPhone, street: caretakerAddress.street });
             expect(asOwner.body.caretaker.caretakerProfile).toMatchObject(caretakerAddress);
             expect(asOwner.body.caretaker.caretakerProfile.serviceLatitude).toBe(50.45);
-            expect(asOwner.body.caretaker).not.toHaveProperty('email');
+            expect(asOwner.body.caretaker.email).toBe(fx.caretaker.email);
 
             const asCaretaker = await request(app.getHttpServer())
                 .get(`/bookings/${bookingId}`)
                 .set('Authorization', `Bearer ${fx.caretaker.token}`)
                 .expect(200);
             expect(asCaretaker.body.owner.phone).toBe(ownerPhone);
-            expect(asCaretaker.body.owner).not.toHaveProperty('email');
+            expect(asCaretaker.body.owner.email).toBe(fx.owner.email);
         });
 
-        it('after acceptance GET /users/:id gives the booking partner phone and address, no e-mail', async () => {
+        it('after acceptance GET /users/:id gives the booking partner phone, address and e-mail', async () => {
             const res = await request(app.getHttpServer())
                 .get(`/users/${fx.caretaker.id}`)
                 .set('Authorization', `Bearer ${fx.owner.token}`)
                 .expect(200);
-            expect(res.body).toMatchObject({ phone: caretakerPhone, apartment: caretakerAddress.apartment });
-            expect(res.body).not.toHaveProperty('email');
+            expect(res.body).toMatchObject({
+                phone: caretakerPhone,
+                apartment: caretakerAddress.apartment,
+                email: fx.caretaker.email,
+            });
             // A stranger still sees nothing private.
             const stranger = await request(app.getHttpServer())
                 .get(`/users/${fx.caretaker.id}`)

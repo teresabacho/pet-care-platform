@@ -2,6 +2,7 @@ import { User } from '../auth/entities/user.entity';
 import { GeoService } from '../geo/geo.service';
 import {
     CONTACT_BOOKING_STATUSES,
+    PARTNERS_SEE_EMAIL,
     ProfileView,
     PublicUser,
     toPublicUser,
@@ -18,7 +19,7 @@ export type BookingView = Omit<Booking, 'owner' | 'caretaker'> & {
  * The viewer keeps their own full account. The other side is the CONTACT view (phone, full
  * address, exact coordinates) once the caretaker accepted the booking and it is not cancelled;
  * before that, and after a cancellation, only the public view with obfuscated coordinates.
- * E-mail of the other side is never included.
+ * The other side's e-mail is included while PARTNERS_SEE_EMAIL is on.
  */
 export function toBookingView(booking: Booking, viewerId: string, geo: GeoService): BookingView {
     const { owner, caretaker, ...rest } = booking;
@@ -40,7 +41,7 @@ export function toBookingView(booking: Booking, viewerId: string, geo: GeoServic
             cp.serviceLatitude = fuzzy.latitude;
             cp.serviceLongitude = fuzzy.longitude;
         }
-        return toPublicUser(user, view);
+        return toPublicUser(user, view, { withEmail: PARTNERS_SEE_EMAIL });
     };
     return { ...rest, owner: present(owner), caretaker: present(caretaker) };
 }
