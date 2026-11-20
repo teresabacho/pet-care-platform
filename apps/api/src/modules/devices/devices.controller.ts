@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Request, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { DeviceAccessRelation, DeviceClaimCodeDto, SharedDeviceDto } from '@pet-care/shared';
+import { DeviceAccessRelation, DeviceClaimCodeDto, PetTrackerResponse, SharedDeviceDto } from '@pet-care/shared';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { User } from '../auth/entities/user.entity';
 import { DevicesService } from './devices.service';
@@ -46,8 +46,9 @@ export class DevicesController {
     @ApiResponse({ status: 400, description: 'Невірний номер або код (однакова відповідь для всіх випадків)' })
     @ApiResponse({ status: 403, description: 'Це не ваша тварина' })
     @ApiResponse({ status: 429, description: 'Забагато невдалих спроб' })
-    claim(@Request() req: { user: User }, @Body() dto: ClaimDeviceDto): Promise<Device> {
-        return this.catalog.claim(req.user.id, dto);
+    async claim(@Request() req: { user: User }, @Body() dto: ClaimDeviceDto): Promise<Device> {
+        const device = await this.catalog.claim(req.user.id, dto);
+        return (await this.devices.withPets([device]))[0];
     }
 
     @Get()
@@ -63,7 +64,21 @@ export class DevicesController {
     })
     @ApiResponse({ status: 200, description: 'Список із маскованим ідентифікатором і переліком дозволів' })
     async findShared(@Request() req: { user: User }): Promise<SharedDeviceDto[]> {
-        return (await this.access.listShared(req.user)).map(toSharedDevice);
+        const shared = await this.access.listShared(req.user);
+        await this.devices.withPets(shared.map((a) => a.device));
+        return shared.map(toSharedDevice);
+    }
+
+    @Get('by-pet/:petId')
+    @ApiOperation({
+        summary: 'Трекер на тварині: лише для власника тварини і доглядальника активного замовлення з нею',
+    })
+    @ApiResponse({ status: 200, description: '{ tracker } або { tracker: null }, якщо трекера немає чи він вам недоступний' })
+    trackerForPet(
+        @Param('petId', ParseUUIDPipe) petId: string,
+        @Request() req: { user: User },
+    ): Promise<PetTrackerResponse> {
+        return this.devices.trackerForPet(req.user, petId);
     }
 
     @Get(':id')
@@ -76,13 +91,16 @@ export class DevicesController {
         @Request() req: { user: User },
     ): Promise<Device | SharedDeviceDto> {
         const access = await this.access.require(req.user, id, DeviceAction.VIEW);
+        await this.devices.withPets([access.device]);
         return access.relation === DeviceAccessRelation.OWNER ? access.device : toSharedDevice(access);
     }
 
     @Patch(':id')
     @ApiOperation({ summary: 'Оновити пристрій (лише власник)' })
     @ApiResponse({ status: 200, description: 'Пристрій оновлено' })
-    @ApiResponse({ status: 403, description: 'Не ваш пристрій' })
+    @ApiResponse({ status: 400, description: 'Телефон не прив’язується до тварини; трекер без тварини' })
+    @ApiResponse({ status: 403, description: 'Не ваш пристрій або не ваша тварина' })
+    @ApiResponse({ status: 409, description: 'Зараз триває прогулянка з цією твариною' })
     async update(
         @Param('id', ParseUUIDPipe) id: string,
         @Request() req: { user: User },

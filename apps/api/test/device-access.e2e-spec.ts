@@ -454,7 +454,7 @@ describe('Device access: roles, claiming, support grant, history (e2e)', () => {
             const phone = named.body.find((d: { id: string }) => d.id === phoneId);
             expect(phone.caretakerFirstName).toBe('Оксана');
             expect(Object.keys(phone).sort()).toEqual(
-                ['bookingId', 'canSeePositions', 'canSendCommands', 'caretakerFirstName', 'externalIdMasked', 'id', 'isActive', 'model', 'name', 'petId', 'protocol', 'relation', 'type'].sort(),
+                ['bookingId', 'canSeePositions', 'canSendCommands', 'caretakerFirstName', 'externalIdMasked', 'id', 'isActive', 'model', 'name', 'petId', 'petSummary', 'protocol', 'relation', 'type'].sort(),
             );
             expect(JSON.stringify(phone)).not.toContain('Секретна');
             expect(JSON.stringify(phone)).not.toContain(fx.caretaker.email);
