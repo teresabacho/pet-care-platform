@@ -1,0 +1,12 @@
+{
+  "device": "mt710_dog",
+  "positionsFrom": "2026-11-10T00:00:00+01:00",
+  "walksConfig": "tools/walks-analysis/local/config.json",
+  "ownerId": "00000000-0000-4000-8000-000000000001",
+  "petId": "00000000-0000-4000-8000-000000000002",
+  "sitterUserId": "00000000-0000-4000-8000-000000000003",
+  "offeringId": "00000000-0000-4000-8000-000000000004",
+  "bookingStart": "2026-11-10T12:00:00+01:00",
+  "bookingEnd": "2026-12-20T12:00:00+01:00",
+  "dbTimeZone": "UTC"
+}
