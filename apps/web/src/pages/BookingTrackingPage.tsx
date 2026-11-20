@@ -53,6 +53,18 @@ function formatTime(d: string | Date): string {
   })
 }
 
+function formatDay(d: string | Date): string {
+  return new Date(d).toLocaleDateString('uk-UA', { day: '2-digit', month: '2-digit' })
+}
+
+/** «18.11 · 22:24 — 22:57»; a walk past midnight: «18.11 · 23:40 — 19.11 · 00:20». */
+function formatWalkRange(startIso: string, endIso: string | null): string {
+  const start = `${formatDay(startIso)} · ${formatTime(startIso)}`
+  if (!endIso) return start
+  const sameDay = formatDay(startIso) === formatDay(endIso)
+  return `${start} — ${sameDay ? '' : `${formatDay(endIso)} · `}${formatTime(endIso)}`
+}
+
 function formatDuration(startIso: string, endIso: string | null): string {
   const start = new Date(startIso).getTime()
   const end = endIso ? new Date(endIso).getTime() : Date.now()
@@ -520,7 +532,9 @@ export default function BookingTrackingPage() {
       </h1>
       <p className="text-sm text-zinc-500 mb-4">
         {booking.pet?.name ?? 'Тваринка'} ·{' '}
-        {new Date(booking.scheduledStart).toLocaleString('uk-UA')}
+        {new Date(
+          selectedSegment?.startedAt ?? booking.scheduledStart,
+        ).toLocaleString('uk-UA')}
       </p>
 
       {/* Деталі обраної прогулянки */}
@@ -530,10 +544,11 @@ export default function BookingTrackingPage() {
             <div>
               <p className="text-xs text-zinc-500">Прогулянка</p>
               <p className="text-sm font-medium text-zinc-900">
-                {formatTime(selectedSegment.startedAt)}
-                {selectedSegment.endedAt
-                  ? ` — ${formatTime(selectedSegment.endedAt)}`
-                  : ' — триває…'}
+                {formatWalkRange(
+                  selectedSegment.startedAt,
+                  selectedSegment.endedAt,
+                )}
+                {selectedSegment.endedAt ? '' : ' — триває…'}
               </p>
             </div>
             <div>
@@ -728,8 +743,7 @@ export default function BookingTrackingPage() {
                   >
                     <div>
                       <p className="text-sm text-zinc-900">
-                        {formatTime(s.startedAt)}
-                        {s.endedAt ? ` — ${formatTime(s.endedAt)}` : ''}
+                        {formatWalkRange(s.startedAt, s.endedAt)}
                       </p>
                       <p className="text-xs text-zinc-500">
                         {formatDuration(s.startedAt, s.endedAt)}

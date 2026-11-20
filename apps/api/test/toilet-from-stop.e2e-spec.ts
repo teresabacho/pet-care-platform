@@ -8,6 +8,7 @@ import {
     createE2eApp,
     createInProgressBooking,
     createTrackingFixture,
+    registerTracker,
     TestUser,
     TrackingFixture,
 } from './utils/tracking-fixture';
@@ -185,5 +186,41 @@ describe('Toilet from a stop after the walk (e2e)', () => {
         const view = (await stopsOf(fx.caretaker, running).expect(200)).body as SegmentStopsDto;
         expect(view.canMark).toBe(false);
         expect(view.markUntil).toBeNull();
+    });
+    it('IMPORT notes of the booking pet’s tracker show on the walk’s stops; other devices’ notes do not', async () => {
+        const tag = Date.now().toString().slice(-8);
+        const ourTracker = await registerTracker(app, fx.owner.id, `e2e-ts-our-${tag}`, fx.petId);
+        const otherTracker = await registerTracker(app, other.owner.id, `e2e-ts-oth-${tag}`, other.petId);
+        const at = new Date(walk.stops[0].start.getTime() + 20_000);
+        const [ours] = await dataSource.query(
+            `INSERT INTO toilet_events (device_id, occurred_at, source, note) VALUES ($1, $2, 'IMPORT', 'туалет') RETURNING id`,
+            [ourTracker, at],
+        );
+        const [theirs] = await dataSource.query(
+            `INSERT INTO toilet_events (device_id, occurred_at, source) VALUES ($1, $2, 'IMPORT') RETURNING id`,
+            [otherTracker, new Date(at.getTime() + 1000)],
+        );
+        try {
+            for (const u of [fx.caretaker, fx.owner]) {
+                const body = (await stopsOf(u).expect(200)).body as SegmentStopsDto;
+                expect(body.stops[0].toiletIds).toEqual([ours.id]);
+                expect(body.toilets).toContainEqual(
+                    expect.objectContaining({ id: ours.id, source: ToiletEventSource.IMPORT, stopIndex: 0, canUndo: false }),
+                );
+                expect(body.toilets.map((t) => t.id)).not.toContain(theirs.id);
+            }
+            // The other booking's walk lies in the same time window but is not this pet's: no leak either way.
+            const otherView = (await stopsOf(other.caretaker, otherSegmentId).expect(200)).body as SegmentStopsDto;
+            expect(otherView.toilets.map((t) => t.id)).toEqual([theirs.id]);
+            // The stop already has a toilet; the imported note is not the sitter's to undo.
+            await mark(fx.caretaker, (await stopsOf(fx.caretaker).expect(200)).body.stops[0].startTime).expect(409);
+            await undo(fx.caretaker, ours.id).expect(404);
+            // Notes from before the current owner got the tracker stay hidden.
+            await dataSource.query('UPDATE devices SET owned_since = $2 WHERE id = $1', [ourTracker, new Date(at.getTime() + 60_000)]);
+            const hidden = (await stopsOf(fx.owner).expect(200)).body as SegmentStopsDto;
+            expect(hidden.toilets.map((t) => t.id)).not.toContain(ours.id);
+        } finally {
+            await dataSource.query('DELETE FROM devices WHERE id = ANY($1)', [[ourTracker, otherTracker]]);
+        }
     });
 });
