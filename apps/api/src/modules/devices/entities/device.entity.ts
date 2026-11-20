@@ -7,7 +7,7 @@ import {
     PrimaryGeneratedColumn,
     UpdateDateColumn,
 } from 'typeorm';
-import { DeviceProtocol, DeviceType } from '@pet-care/shared';
+import { DevicePetDto, DeviceProtocol, DeviceType } from '@pet-care/shared';
 import { Exclude } from 'class-transformer';
 import { User } from '../../auth/entities/user.entity';
 import { Pet } from '../../pets/entities/pet.entity';
@@ -74,6 +74,9 @@ export class Device {
 
     @Column({ name: 'pet_id', type: 'uuid', nullable: true })
     petId: string | null;
+
+    // Not a column: the pet's name and photo for API responses, set by DevicesService.withPets.
+    petSummary?: DevicePetDto | null;
 
     @Column({ name: 'is_active', default: true })
     isActive: boolean;

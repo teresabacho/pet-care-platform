@@ -19,6 +19,7 @@ import DeviceMap, { type MapPoint } from '@/components/devices/DeviceMap'
 import SupportAccessSection from '@/components/devices/SupportAccessSection'
 import WalkStopsSection from '@/components/devices/WalkStopsSection'
 import PhoneLinkStatus from '@/components/devices/PhoneLinkStatus'
+import DevicePetCard from '@/components/devices/DevicePetCard'
 import { usePhoneWalkStatus } from '@/hooks/usePhoneWalkStatus'
 import { acceptsCommands, devicesService, type DeviceView } from '../services/devices.service'
 import {
@@ -317,6 +318,8 @@ export default function DeviceDetailPage() {
             {!device.isOwner && ` · ${RELATION_LABELS[device.relation]}`}
           </p>
         </div>
+
+        {device.type === DeviceType.TRACKER && <DevicePetCard device={device} onChanged={setDevice} />}
 
         {device.canSeeStatus && (
           <Card className="p-4">

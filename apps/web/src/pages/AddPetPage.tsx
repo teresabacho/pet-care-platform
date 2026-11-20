@@ -279,6 +279,15 @@ function petToFormState(pet: Pet): DogFormState {
   }
 }
 
+/**
+ * The page that sent the user here gets the new pet's id (`newPetId`) to preselect it.
+ * Only in-app paths are followed.
+ */
+function withNewPet(redirect: string, petId: string): string {
+  if (!redirect.startsWith('/') || redirect.startsWith('//')) return `/pets/${petId}`
+  return `${redirect}${redirect.includes('?') ? '&' : '?'}newPetId=${encodeURIComponent(petId)}`
+}
+
 export default function AddPetPage() {
   const navigate = useNavigate()
   const { id: editId } = useParams<{ id: string }>()
@@ -511,7 +520,7 @@ export default function AddPetPage() {
             // ignore — pet створена, фото можна додати пізніше
           }
         }
-        navigate(redirectTo ?? `/pets/${created.id}`)
+        navigate(redirectTo ? withNewPet(redirectTo, created.id) : `/pets/${created.id}`)
       }
     } catch {
       setError('Не вдалося зберегти. Перевірте дані та спробуйте знову.')

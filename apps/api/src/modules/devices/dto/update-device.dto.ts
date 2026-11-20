@@ -1,6 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsBoolean, IsOptional, IsString, IsUUID, Length } from 'class-validator';
+import { IsBoolean, IsOptional, IsString, IsUUID, Length, ValidateIf } from 'class-validator';
 import { UpdateDeviceRequest } from '@pet-care/shared';
 
 const trim = ({ value }: { value: unknown }): unknown => (typeof value === 'string' ? value.trim() : value);
@@ -20,8 +20,9 @@ export class UpdateDeviceDto implements UpdateDeviceRequest {
     @Transform(trim)
     name?: string;
 
-    @ApiPropertyOptional({ description: 'Тварина, яка носить трекер (лише для TRACKER)' })
-    @IsOptional()
+    @ApiPropertyOptional({ description: 'Тварина, яка носить трекер (лише для TRACKER, лише ваша тварина)' })
+    // Not @IsOptional: that would let `null` through, and a tracker always stays on a pet.
+    @ValidateIf((_o: unknown, v: unknown) => v !== undefined)
     @IsUUID()
     petId?: string;
 

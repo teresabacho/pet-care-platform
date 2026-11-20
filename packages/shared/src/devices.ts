@@ -33,6 +33,15 @@ export enum ToiletEventSource {
     STOP = 'STOP',
 }
 
+// The pet a tracker is on, as anyone who may see the device sees it (no owner data).
+export interface DevicePetDto {
+    id: string;
+    name: string;
+    species: string | null;
+    breed: string | null;
+    photoUrl: string | null;
+}
+
 export interface DeviceDto {
     id: string;
     type: DeviceType;
@@ -46,6 +55,8 @@ export interface DeviceDto {
     petId: string | null;
     // Catalog model ([K2]); NULL for devices registered before the catalog.
     modelId: string | null;
+    // The pet the tracker is on (NULL for phones and trackers without a pet).
+    petSummary: DevicePetDto | null;
     // Positions before this moment belong to an earlier owner and are hidden (NULL = all history).
     ownedSince: string | null;
     isActive: boolean;
@@ -237,6 +248,7 @@ export interface SharedDeviceDto {
     name: string;
     externalIdMasked: string;
     petId: string | null;
+    petSummary: DevicePetDto | null;
     isActive: boolean;
     relation: DeviceAccessRelation;
     // Booking that gives access (CARETAKER / BOOKING_OWNER).
@@ -245,6 +257,19 @@ export interface SharedDeviceDto {
     canSendCommands: boolean;
     // BOOKING_OWNER only: first name of the caretaker whose phone it is (nothing else about them).
     caretakerFirstName: string | null;
+}
+
+// GET /devices/by-pet/:petId — the tracker on a pet, only for the pet's owner and the caretaker
+// of a booking that currently gives device access ([K2]). Everyone else gets `tracker: null`.
+export interface PetTrackerDto {
+    id: string;
+    name: string;
+    model: string | null;
+    relation: DeviceAccessRelation.OWNER | DeviceAccessRelation.CARETAKER;
+}
+
+export interface PetTrackerResponse {
+    tracker: PetTrackerDto | null;
 }
 
 export interface DeviceTrackPointDto {

@@ -9,9 +9,12 @@ import {
   type DeviceCommandType,
   type DeviceDto,
   type DeviceLastPositionDto,
+  type DevicePetDto,
   type DeviceStatusDto,
   type DeviceSupportGrantDto,
   type DeviceTrackDto,
+  type PetTrackerDto,
+  type PetTrackerResponse,
   type PhoneWalkStatusDto,
   type SharedDeviceDto,
   type WalkAnalysisDto,
@@ -30,6 +33,8 @@ export interface DeviceView {
   /** Full number for the owner, masked (…1234) for others. */
   number: string
   petId: string | null
+  /** The pet the tracker is on: name, breed, photo. */
+  pet: DevicePetDto | null
   isActive: boolean
   relation: DeviceAccessRelation
   bookingId: string | null
@@ -51,6 +56,7 @@ export function fromOwned(d: DeviceDto): DeviceView {
     name: d.name,
     number: d.externalId,
     petId: d.petId,
+    pet: d.petSummary ?? null,
     isActive: d.isActive,
     relation: DeviceAccessRelation.OWNER,
     bookingId: null,
@@ -71,6 +77,7 @@ export function fromShared(d: SharedDeviceDto): DeviceView {
     name: d.name,
     number: d.externalIdMasked,
     petId: d.petId,
+    pet: d.petSummary ?? null,
     isActive: d.isActive,
     relation: d.relation,
     bookingId: d.bookingId,
@@ -122,6 +129,18 @@ export const devicesService = {
       externalId,
     })
     return fromOwned(data)
+  },
+
+  /** Move the tracker to another of the owner's pets (409 while a walk with either pet runs). */
+  async changePet(id: string, petId: string): Promise<DeviceView> {
+    const { data } = await apiClient.patch<DeviceDto>(`/devices/${id}`, { petId })
+    return fromOwned(data)
+  },
+
+  /** The tracker on a pet: only for its owner and the caretaker of an active booking; else null. */
+  async getPetTracker(petId: string): Promise<PetTrackerDto | null> {
+    const { data } = await apiClient.get<PetTrackerResponse>(`/devices/by-pet/${petId}`)
+    return data.tracker
   },
 
   async remove(id: string): Promise<void> {

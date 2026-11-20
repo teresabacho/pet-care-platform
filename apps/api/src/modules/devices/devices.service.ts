@@ -6,13 +6,22 @@ import {
     NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { QueryFailedError, Repository } from 'typeorm';
-import { DeviceProtocol, DeviceType } from '@pet-care/shared';
+import { In, QueryFailedError, Repository } from 'typeorm';
+import {
+    DeviceAccessRelation,
+    DevicePetDto,
+    DeviceProtocol,
+    DeviceType,
+    PetTrackerResponse,
+    WalkSegmentStatus,
+} from '@pet-care/shared';
 import { Device } from './entities/device.entity';
 import { Pet } from '../pets/entities/pet.entity';
 import { CaretakerProfile } from '../users/entities/caretaker-profile.entity';
 import { CreateDeviceDto } from './dto/create-device.dto';
 import { UpdateDeviceDto } from './dto/update-device.dto';
+import { DeviceAccessService, DeviceActor } from './access/device-access.service';
+import { DEVICE_ACCESS_BOOKING_STATUSES } from './access/device-access.policy';
 
 const UNIQUE_VIOLATION = '23505';
 
@@ -22,6 +31,7 @@ export class DevicesService {
         @InjectRepository(Device) private readonly repo: Repository<Device>,
         @InjectRepository(Pet) private readonly petRepo: Repository<Pet>,
         @InjectRepository(CaretakerProfile) private readonly profileRepo: Repository<CaretakerProfile>,
+        private readonly access: DeviceAccessService,
     ) {}
 
     /**
@@ -63,20 +73,99 @@ export class DevicesService {
         }
     }
 
-    findMine(userId: string): Promise<Device[]> {
-        return this.repo.find({ where: { userId }, order: { createdAt: 'ASC' } });
+    async findMine(userId: string): Promise<Device[]> {
+        return this.withPets(await this.repo.find({ where: { userId }, order: { createdAt: 'ASC' } }));
+    }
+
+    /**
+     * Sets `petSummary` (name, species, breed, photo) on each device. Call it only for devices the
+     * caller may see: whoever may see a tracker may see which pet it is on.
+     */
+    async withPets<T extends Device>(devices: T[]): Promise<T[]> {
+        const ids = [...new Set(devices.map((d) => d.petId).filter((id): id is string => !!id))];
+        const pets = ids.length
+            ? await this.petRepo.find({
+                  where: { id: In(ids) },
+                  select: { id: true, name: true, species: true, breed: true, photoUrl: true },
+              })
+            : [];
+        const byId = new Map(pets.map((p) => [p.id, toDevicePet(p)]));
+        for (const d of devices) d.petSummary = d.petId ? (byId.get(d.petId) ?? null) : null;
+        return devices;
+    }
+
+    /**
+     * The tracker on a pet, for the pet page. Only the pet's owner (who owns the tracker) and the
+     * caretaker of a booking that gives device access right now ([K2]) get it; everyone else —
+     * including staff and sitters of past or future bookings — gets `null`, never a 403, so the
+     * answer reveals nothing about whether a tracker exists.
+     */
+    async trackerForPet(actor: DeviceActor, petId: string): Promise<PetTrackerResponse> {
+        const pet = await this.petRepo.findOne({ where: { id: petId }, select: { id: true, ownerId: true } });
+        if (!pet) return { tracker: null };
+        const trackers = await this.repo.find({
+            where: { type: DeviceType.TRACKER, petId },
+            order: { createdAt: 'ASC' },
+        });
+        for (const device of trackers) {
+            const access = await this.access.evaluate(actor, device);
+            if (!access) continue;
+            const isPetOwner = access.relation === DeviceAccessRelation.OWNER && pet.ownerId === actor.id;
+            if (isPetOwner || access.relation === DeviceAccessRelation.CARETAKER) {
+                return {
+                    tracker: {
+                        id: device.id,
+                        name: device.name,
+                        model: device.model,
+                        relation: isPetOwner ? DeviceAccessRelation.OWNER : DeviceAccessRelation.CARETAKER,
+                    },
+                };
+            }
+        }
+        return { tracker: null };
     }
 
     /** `device` comes from DeviceAccessService.require(…, MANAGE): the caller is its owner. */
     async update(device: Device, userId: string, dto: UpdateDeviceDto): Promise<Device> {
-        if (dto.petId !== undefined) await this.assertTypeRules(userId, device.type, dto.petId);
+        if (dto.petId !== undefined) {
+            await this.assertTypeRules(userId, device.type, dto.petId);
+            if (device.type === DeviceType.TRACKER && dto.petId !== device.petId) {
+                await this.assertNoRunningWalk(device, [device.petId, dto.petId]);
+            }
+        }
         Object.assign(device, {
             ...(dto.model !== undefined && { model: dto.model }),
             ...(dto.name !== undefined && { name: dto.name }),
             ...(dto.petId !== undefined && { petId: dto.petId }),
             ...(dto.isActive !== undefined && { isActive: dto.isActive }),
         });
-        return this.repo.save(device);
+        const saved = await this.repo.save(device);
+        return (await this.withPets([saved]))[0];
+    }
+
+    /**
+     * The live walk feed resolves a tracker to the running walk of ITS pet (DeviceWalkResolver), so
+     * moving it mid-walk would split one walk's points between two pets. Blocked while either pet
+     * is out on a walk; between walks the move is allowed (the caretaker's access follows the pet).
+     */
+    private async assertNoRunningWalk(device: Device, petIds: Array<string | null>): Promise<void> {
+        const ids = petIds.filter((id): id is string => !!id);
+        if (!ids.length || !device.userId) return;
+        const rows = await this.repo.manager.query<Array<{ id: string }>>(
+            `SELECT ws.id
+             FROM walk_segments ws
+             JOIN tracking_sessions s ON s.id = ws.session_id
+             JOIN bookings b ON b.id = s.booking_id
+             WHERE ws.status = $1 AND b.status::text = ANY($2::text[])
+               AND b.pet_id = ANY($3::uuid[]) AND b.owner_id = $4
+             LIMIT 1`,
+            [WalkSegmentStatus.ACTIVE, [...DEVICE_ACCESS_BOOKING_STATUSES], ids, device.userId],
+        );
+        if (rows.length) {
+            throw new ConflictException(
+                'Зараз триває прогулянка з цією твариною. Змінити тварину трекера можна після її завершення.',
+            );
+        }
     }
 
     /** Delete with all raw positions. Catalog trackers are released instead (they go back to the catalog). */
@@ -115,4 +204,8 @@ export class DevicesService {
         }
         return err;
     }
+}
+
+function toDevicePet(p: Pick<Pet, 'id' | 'name' | 'species' | 'breed' | 'photoUrl'>): DevicePetDto {
+    return { id: p.id, name: p.name, species: p.species, breed: p.breed, photoUrl: p.photoUrl };
 }
