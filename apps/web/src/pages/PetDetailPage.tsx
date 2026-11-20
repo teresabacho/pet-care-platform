@@ -12,6 +12,7 @@ import {
   Pill,
   Phone,
   Mail,
+  Radio,
 } from 'lucide-react'
 import { format, parseISO } from 'date-fns'
 import { uk } from 'date-fns/locale'
@@ -23,6 +24,8 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { useAuthStore } from '../store/authStore'
 import { petsService } from '../services/pets.service'
 import { usersService } from '../services/users.service'
+import { devicesService } from '../services/devices.service'
+import { DeviceAccessRelation, type PetTrackerDto } from '@pet-care/shared'
 import { MediaGallerySection } from '../components/media'
 import { MediaOwnerType } from '@pet-care/shared'
 import {
@@ -51,6 +54,22 @@ export default function PetDetailPage() {
   const [isLoading, setIsLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  // Only the pet owner and the caretaker of an active booking get it (the API decides).
+  // Keyed by pet id, so a tracker never shows on another pet's page while the next one loads.
+  const [trackerOf, setTrackerOf] = useState<{ petId: string; tracker: PetTrackerDto | null } | null>(null)
+  const tracker = trackerOf && trackerOf.petId === id ? trackerOf.tracker : null
+
+  useEffect(() => {
+    if (!id || !authUser) return
+    let cancelled = false
+    devicesService
+      .getPetTracker(id)
+      .then((t) => !cancelled && setTrackerOf({ petId: id, tracker: t }))
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [id, authUser])
 
   useEffect(() => {
     if (!id) return
@@ -166,6 +185,25 @@ export default function PetDetailPage() {
                     </Badge>
                   )}
                 </div>
+
+                {tracker && (
+                  <Link
+                    to={`/devices/${tracker.id}`}
+                    className="flex items-center gap-3 rounded-lg border border-border p-3 hover:border-zinc-400 transition-colors"
+                  >
+                    <div className="size-9 shrink-0 rounded-full bg-zinc-100 flex items-center justify-center">
+                      <Radio className="size-4 text-zinc-700" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium truncate">Трекер: {tracker.name}</p>
+                      <p className="text-xs text-muted-foreground truncate">
+                        {tracker.model ?? 'GPS-трекер'}
+                        {tracker.relation === DeviceAccessRelation.CARETAKER && ' · доступний, поки триває замовлення'}
+                      </p>
+                    </div>
+                    <ChevronRight className="size-4 text-zinc-400 shrink-0" />
+                  </Link>
+                )}
 
                 {/* Owner card */}
                 {owner && <OwnerCard owner={owner} />}

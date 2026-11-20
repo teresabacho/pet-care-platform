@@ -25,6 +25,11 @@ function DeviceRow({ device, status }: { device: DeviceView; status: DeviceStatu
               {TYPE_LABELS[device.type]} · {device.number}
             </span>
           </div>
+          {device.type === DeviceType.TRACKER && (
+            <span className="text-xs text-zinc-700">
+              {device.pet ? `Тварина: ${device.pet.name}` : 'Не прив’язаний до тварини'}
+            </span>
+          )}
           {!device.isOwner && <span className="text-xs text-muted-foreground">{RELATION_LABELS[device.relation]}</span>}
           {status ? (
             <DeviceStatusBadges status={status} />
