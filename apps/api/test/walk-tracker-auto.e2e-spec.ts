@@ -2,7 +2,7 @@ import { ForbiddenException, INestApplication } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import * as request from 'supertest';
 import { connect, Socket } from 'net';
-import { DeviceCommandStatus, DeviceCommandType, ServiceType } from '@pet-care/shared';
+import { BookingStatus, DeviceCommandStatus, DeviceCommandType, ServiceType } from '@pet-care/shared';
 import { ReceiverServer } from '../src/modules/devices/receiver/receiver.server';
 import { Tlt2hAdapter } from '../src/modules/devices/receiver/tlt2h.adapter';
 import { DeviceAccessService } from '../src/modules/devices/access/device-access.service';
@@ -80,6 +80,21 @@ describe('OI-192 walk mode on walk start/end, OI-191 toilet events per walk (e2e
             'SELECT type, status, device_id, requested_by FROM device_commands WHERE walk_segment_id = $1 ORDER BY created_at',
             [segmentId],
         );
+
+    /** Caretaker starts the return, both confirm it: the booking is COMPLETED and `completeSession` runs. */
+    const completeBooking = async (f: TrackingFixture, bookingId: string): Promise<void> => {
+        await request(server())
+            .patch(`/bookings/${bookingId}/status`)
+            .set(auth(f.caretaker))
+            .send({ status: BookingStatus.RETURN_PENDING })
+            .expect(200);
+        await request(server()).post(`/bookings/${bookingId}/confirm-return`).set(auth(f.caretaker)).expect(201);
+        const res = await request(server()).post(`/bookings/${bookingId}/confirm-return`).set(auth(f.owner)).expect(201);
+        expect(res.body.status).toBe(BookingStatus.COMPLETED);
+    };
+    const segmentStatus = async (segmentId: string): Promise<string> =>
+        (await dataSource.query<{ status: string }[]>('SELECT status FROM walk_segments WHERE id = $1', [segmentId]))[0]
+            .status;
 
     beforeAll(async () => {
         app = await createE2eApp();
@@ -175,6 +190,45 @@ describe('OI-192 walk mode on walk start/end, OI-191 toilet events per walk (e2e
         });
     });
 
+    describe('OI-196: START_WALK written into a stale connection is resent after the tracker reconnects', () => {
+        it('stale socket → new connection → START written again → «MODE,OK» acknowledges it', async () => {
+            const { sessionId } = await createInProgressBooking(app, dataSource, fx, ServiceType.PET_SITTING);
+            // `mt710` is the current connection, but the tracker no longer listens on it (dead socket).
+            mt710.received = '';
+            const segmentId = await startWalk(fx, sessionId);
+            await waitFor(() => mt710.received === 'MODE,1,10');
+            const attemptsOf = async () =>
+                (
+                    await dataSource.query<{ attempts: number; acknowledged_at: Date | null }[]>(
+                        'SELECT attempts, acknowledged_at FROM device_commands WHERE walk_segment_id = $1',
+                        [segmentId],
+                    )
+                )[0];
+            expect(await attemptsOf()).toMatchObject({ attempts: 1, acknowledged_at: null });
+
+            // The tracker comes back on a new connection with its next fix.
+            const reconnected = new Mt710Simulator();
+            await reconnected.connect(port);
+            reconnected.send(fixFrame(externalId));
+            await waitFor(() => reconnected.received === 'MODE,1,10');
+            reconnected.send(`#${externalId}#REPLY#MODE,OK##\r\n`);
+            await waitFor(async () => (await attemptsOf()).acknowledged_at !== null);
+            expect((await attemptsOf()).attempts).toBe(2);
+
+            const res = await request(server())
+                .get(`/tracking/walk-segments/${segmentId}/tracker-commands`)
+                .set(auth(fx.owner))
+                .expect(200);
+            expect(res.body[0].command).toMatchObject({ type: 'START_WALK', status: 'SENT', attempts: 2 });
+            expect(res.body[0].command.acknowledgedAt).not.toBeNull();
+            // Nothing was written to the stale socket again.
+            expect(mt710.received).toBe('MODE,1,10');
+            await endWalk(fx, segmentId);
+            await waitFor(() => reconnected.received === 'MODE,1,10MODE,0,60,1');
+            await reconnected.close();
+        });
+    });
+
     it('401 without a token, 404 for an unknown walk', async () => {
         const unknown = '00000000-0000-4000-8000-000000000000';
         await request(server()).get(`/tracking/walk-segments/${unknown}/tracker-commands`).expect(401);
@@ -222,6 +276,65 @@ describe('OI-192 walk mode on walk start/end, OI-191 toilet events per walk (e2e
             // The last walk to finish switches walk mode off.
             await endWalk(fx, b);
             expect((await commandsOf(b)).map((r) => r.type)).toEqual([
+                DeviceCommandType.START_WALK,
+                DeviceCommandType.STOP_WALK,
+            ]);
+        });
+    });
+
+    describe('OI-193: booking completed while the walk still runs', () => {
+        it('the server closes the walk and the system queues STOP_WALK (requested_by null)', async () => {
+            const { bookingId, sessionId } = await createInProgressBooking(app, dataSource, fx, ServiceType.PET_SITTING);
+            const segmentId = await startWalk(fx, sessionId);
+            await completeBooking(fx, bookingId);
+            expect(await segmentStatus(segmentId)).toBe('COMPLETED');
+            const rows = await commandsOf(segmentId);
+            expect(rows.map((r) => [r.type, r.requested_by])).toEqual([
+                [DeviceCommandType.START_WALK, fx.caretaker.id],
+                [DeviceCommandType.STOP_WALK, null],
+            ]);
+            expect(rows[1].device_id).toBe(trackerId);
+        });
+
+        it('no automatic START for this walk (owner’s own walk mode): no STOP on completion', async () => {
+            const { bookingId, sessionId } = await createInProgressBooking(app, dataSource, fx, ServiceType.PET_SITTING);
+            jest.spyOn(app.get(DeviceAccessService), 'require').mockRejectedValue(new ForbiddenException());
+            const segmentId = await startWalk(fx, sessionId);
+            jest.restoreAllMocks();
+            await completeBooking(fx, bookingId);
+            expect(await commandsOf(segmentId)).toEqual([]);
+        });
+
+        it('another running walk still uses the tracker: no STOP; that walk switches it off later', async () => {
+            const first = await createInProgressBooking(app, dataSource, fx, ServiceType.PET_SITTING);
+            const second = await createInProgressBooking(app, dataSource, fx, ServiceType.PET_SITTING);
+            const a = await startWalk(fx, first.sessionId);
+            const b = await startWalk(fx, second.sessionId);
+            await completeBooking(fx, first.bookingId);
+            expect((await commandsOf(a)).map((r) => r.type)).toEqual([DeviceCommandType.START_WALK]);
+            await endWalk(fx, b);
+            expect((await commandsOf(b)).map((r) => r.type)).toEqual([
+                DeviceCommandType.START_WALK,
+                DeviceCommandType.STOP_WALK,
+            ]);
+        });
+
+        it('enqueue throws: the booking still completes and the walk is closed', async () => {
+            const { bookingId, sessionId } = await createInProgressBooking(app, dataSource, fx, ServiceType.PET_SITTING);
+            const segmentId = await startWalk(fx, sessionId);
+            jest.spyOn(app.get(DeviceCommandsService), 'enqueue').mockRejectedValue(new Error('db down'));
+            await completeBooking(fx, bookingId);
+            jest.restoreAllMocks();
+            expect(await segmentStatus(segmentId)).toBe('COMPLETED');
+            expect((await commandsOf(segmentId)).map((r) => r.type)).toEqual([DeviceCommandType.START_WALK]);
+        });
+
+        it('booking completed after the walk was already finished: no second STOP', async () => {
+            const { bookingId, sessionId } = await createInProgressBooking(app, dataSource, fx, ServiceType.PET_SITTING);
+            const segmentId = await startWalk(fx, sessionId);
+            await endWalk(fx, segmentId);
+            await completeBooking(fx, bookingId);
+            expect((await commandsOf(segmentId)).map((r) => r.type)).toEqual([
                 DeviceCommandType.START_WALK,
                 DeviceCommandType.STOP_WALK,
             ]);

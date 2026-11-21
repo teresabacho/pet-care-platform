@@ -1,4 +1,5 @@
 import {
+  DEVICE_COMMAND_MAX_ATTEMPTS,
   DeviceAccessRelation,
   DeviceCommandStatus,
   DeviceCommandType,
@@ -36,6 +37,13 @@ export function commandState(c: DeviceCommandDto): CommandState {
   if (c.status === DeviceCommandStatus.FAILED) return { label: 'не вдалося', tone: 'failed' }
   if (c.acknowledgedAt && c.error) return { label: 'трекер відповів помилкою', tone: 'failed' }
   if (c.acknowledgedAt) return { label: 'трекер підтвердив', tone: 'ok' }
+  // OI-196: the tracker did not answer, so the command is being written again.
+  if (c.status === DeviceCommandStatus.SENT && c.attempts > 1) {
+    return {
+      label: `повторюємо (спроба ${c.attempts} з ${DEVICE_COMMAND_MAX_ATTEMPTS}), чекаємо відповіді`,
+      tone: 'sent',
+    }
+  }
   if (c.status === DeviceCommandStatus.SENT) return { label: 'надіслано, чекаємо відповіді', tone: 'sent' }
   return { label: 'у черзі — трекер отримає, коли вийде на зв’язок', tone: 'pending' }
 }

@@ -5,6 +5,8 @@ export interface DeviceConnection {
     readonly openedAt: Date;
     /** Write one command (already in protocol form is the receiver's job); rejects on a write error. */
     send(text: string): Promise<void>;
+    /** OI-196: drop a connection whose write failed (dead socket), so a reconnect gets the commands. */
+    close?(): void;
 }
 
 /**

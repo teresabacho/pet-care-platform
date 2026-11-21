@@ -136,7 +136,14 @@ export interface DeviceCommandDto {
     acknowledgedAt: string | null;
     failedAt: string | null;
     error: string | null;
+    // OI-196: how many times the command was written to the device (0 = not yet). A SENT command
+    // without a reply is written again, up to DEVICE_COMMAND_MAX_ATTEMPTS times.
+    attempts: number;
 }
+
+// OI-196: a SENT command the device has not answered is re-sent at most this many writes in all,
+// then it is FAILED («трекер не відповів»).
+export const DEVICE_COMMAND_MAX_ATTEMPTS = 3;
 
 // OI-192: a command sent automatically to the pet's tracker by «Почати / Завершити прогулянку».
 // Shown on the walk card; never contains coordinates or the device's IMEI.

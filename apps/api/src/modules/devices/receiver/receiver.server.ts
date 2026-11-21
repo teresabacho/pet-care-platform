@@ -19,6 +19,9 @@ interface ConnectionContext {
 const MAX_BUFFER = 64 * 1024;
 // A tracker in power-saving mode reports hourly; drop sockets silent for longer than that.
 const TCP_IDLE_MS = 2 * 60 * 60 * 1000;
+// OI-196: TCP keepalive probes after this much silence, so the OS notices a dead peer (a tracker
+// that reconnected over the mobile network without closing the old socket) and fires 'close'.
+const TCP_KEEPALIVE_MS = 60 * 1000;
 
 /**
  * Own GPS receiver: one listener per adapter (TCP or HTTP) on the port the device is configured
@@ -80,6 +83,7 @@ export class ReceiverServer implements OnApplicationBootstrap, OnApplicationShut
         // latin1 keeps every byte as one char, so a multi-byte split across chunks cannot corrupt a frame.
         socket.setEncoding('latin1');
         socket.setTimeout(TCP_IDLE_MS, () => socket.destroy());
+        socket.setKeepAlive(true, TCP_KEEPALIVE_MS);
         socket.on('error', (err) => this.logger.debug(`${adapter.protocol} socket error: ${err.message}`));
         const relay = this.relay.openTcp(adapter);
         const ctx: ConnectionContext = { deviceId: null, connection: null };
@@ -144,6 +148,7 @@ export class ReceiverServer implements OnApplicationBootstrap, OnApplicationShut
                     if (socket.destroyed || !socket.writable) return reject(new Error('connection closed'));
                     socket.write(encode(text), 'latin1', (err) => (err ? reject(err) : resolve()));
                 }),
+            close: () => socket.destroy(),
         };
         ctx.deviceId = deviceId;
         ctx.connection = connection;
