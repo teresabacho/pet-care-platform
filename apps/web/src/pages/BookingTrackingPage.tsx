@@ -33,6 +33,7 @@ import { useAuthStore } from '../store/authStore'
 import type { Booking } from '../types'
 import { cn } from '@/lib/utils'
 import PhoneLinkStatus from '@/components/devices/PhoneLinkStatus'
+import { hasPhoneLinkContent } from '@/lib/phone-link'
 import SegmentStopsCard from '@/components/devices/SegmentStopsCard'
 import WalkTrackerStatus from '@/components/devices/WalkTrackerStatus'
 import { usePhoneWalkStatus } from '@/hooks/usePhoneWalkStatus'
@@ -605,7 +606,9 @@ export default function BookingTrackingPage() {
       </div>
 
       {/* [M] Is the caretaker's phone sending points? */}
-      {phoneStatus && (isCaretaker || phoneStatus.walkStartedAt) && (
+      {phoneStatus &&
+        (isCaretaker || phoneStatus.walkStartedAt) &&
+        hasPhoneLinkContent(phoneStatus, isCaretaker ? 'caretaker' : 'owner') && (
         <div className="rounded-lg border border-zinc-200 bg-white p-4 mb-3">
           <h2 className="text-sm font-semibold text-zinc-900 mb-2">
             {isCaretaker ? 'Ваш телефон' : 'Телефон доглядальника'}
