@@ -45,6 +45,10 @@ export class DeviceCommand {
     @Column({ name: 'sent_at', type: 'timestamptz', nullable: true })
     sentAt: Date | null;
 
+    // OI-196: writes to the device so far (0 = not sent yet, or a row from before resending existed).
+    @Column({ type: 'int', default: 0 })
+    attempts: number;
+
     @Column({ name: 'acknowledged_at', type: 'timestamptz', nullable: true })
     acknowledgedAt: Date | null;
 

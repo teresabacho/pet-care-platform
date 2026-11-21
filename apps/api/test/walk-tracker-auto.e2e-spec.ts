@@ -190,6 +190,45 @@ describe('OI-192 walk mode on walk start/end, OI-191 toilet events per walk (e2e
         });
     });
 
+    describe('OI-196: START_WALK written into a stale connection is resent after the tracker reconnects', () => {
+        it('stale socket → new connection → START written again → «MODE,OK» acknowledges it', async () => {
+            const { sessionId } = await createInProgressBooking(app, dataSource, fx, ServiceType.PET_SITTING);
+            // `mt710` is the current connection, but the tracker no longer listens on it (dead socket).
+            mt710.received = '';
+            const segmentId = await startWalk(fx, sessionId);
+            await waitFor(() => mt710.received === 'MODE,1,10');
+            const attemptsOf = async () =>
+                (
+                    await dataSource.query<{ attempts: number; acknowledged_at: Date | null }[]>(
+                        'SELECT attempts, acknowledged_at FROM device_commands WHERE walk_segment_id = $1',
+                        [segmentId],
+                    )
+                )[0];
+            expect(await attemptsOf()).toMatchObject({ attempts: 1, acknowledged_at: null });
+
+            // The tracker comes back on a new connection with its next fix.
+            const reconnected = new Mt710Simulator();
+            await reconnected.connect(port);
+            reconnected.send(fixFrame(externalId));
+            await waitFor(() => reconnected.received === 'MODE,1,10');
+            reconnected.send(`#${externalId}#REPLY#MODE,OK##\r\n`);
+            await waitFor(async () => (await attemptsOf()).acknowledged_at !== null);
+            expect((await attemptsOf()).attempts).toBe(2);
+
+            const res = await request(server())
+                .get(`/tracking/walk-segments/${segmentId}/tracker-commands`)
+                .set(auth(fx.owner))
+                .expect(200);
+            expect(res.body[0].command).toMatchObject({ type: 'START_WALK', status: 'SENT', attempts: 2 });
+            expect(res.body[0].command.acknowledgedAt).not.toBeNull();
+            // Nothing was written to the stale socket again.
+            expect(mt710.received).toBe('MODE,1,10');
+            await endWalk(fx, segmentId);
+            await waitFor(() => reconnected.received === 'MODE,1,10MODE,0,60,1');
+            await reconnected.close();
+        });
+    });
+
     it('401 without a token, 404 for an unknown walk', async () => {
         const unknown = '00000000-0000-4000-8000-000000000000';
         await request(server()).get(`/tracking/walk-segments/${unknown}/tracker-commands`).expect(401);

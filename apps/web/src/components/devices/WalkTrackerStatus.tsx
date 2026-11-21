@@ -60,6 +60,7 @@ export default function WalkTrackerStatus({ segmentId, live }: Props) {
               Трекер «{deviceName}»: {text}
             </span>
             <span className={`px-1.5 py-0.5 rounded-full ${TONE_CLASSES[state.tone]}`}>{state.label}</span>
+            {state.tone === 'failed' && command.error && <span className="text-red-700">{command.error}</span>}
           </li>
         )
       })}

@@ -2,20 +2,33 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
-import { DeviceCommandStatus, DeviceCommandType } from '@pet-care/shared';
+import { DEVICE_COMMAND_MAX_ATTEMPTS, DeviceCommandStatus, DeviceCommandType } from '@pet-care/shared';
 import { Device } from '../entities/device.entity';
 import { DeviceCommand } from '../entities/device-command.entity';
 import { commandAdapter, commandText } from './command-text';
-import { DeviceConnections } from './device-connections';
+import { DeviceConnection, DeviceConnections } from './device-connections';
 
 // A queued command older than this is not sent any more (a "Start walk" from yesterday is wrong today).
 const DEFAULT_TTL_HOURS = 24;
+// OI-196: a SENT command without a reply after this long is written again on the next frame.
+const DEFAULT_RESEND_SECONDS = 45;
+// How many recent commands of a device the queue looks at when it decides what to resend.
+const RESEND_WINDOW = 50;
 
 /**
  * Command queue: a command is stored PENDING and written to the device as soon as it has an
  * open connection — right away if it is connected now, otherwise when it next connects
  * (ReceiverServer calls flush() on every identified frame). Same behaviour as Traccar with
  * "No Queue" off. Logs carry the command type and status only, never device identifiers.
+ *
+ * OI-196 — resend: a write into a dead socket "succeeds" (the OS buffers it), so SENT does not
+ * mean delivered. A preset command (START/STOP/60 min — idempotent MODE/LOCK) that got no reply is
+ * written again when the device next shows up: at once if it was written into an older connection
+ * than the current one, otherwise once `DEVICE_COMMAND_RESEND_SECONDS` (default 45) have passed.
+ * At most `DEVICE_COMMAND_MAX_ATTEMPTS` writes, then FAILED «Трекер не відповів». A newer preset
+ * command supersedes an unanswered older one (it is never resent after it). CUSTOM commands are
+ * never resent (their effect is unknown). A failed write drops the connection and keeps the
+ * command for the next one.
  */
 @Injectable()
 export class DeviceCommandsService {
@@ -107,29 +120,78 @@ export class DeviceCommandsService {
     private async flushNow(deviceId: string): Promise<void> {
         const connection = this.connections.get(deviceId);
         if (!connection) return;
-        const pending = await this.repo.find({
-            where: { deviceId, status: DeviceCommandStatus.PENDING },
-            order: { createdAt: 'ASC' },
+        const recent = await this.repo.find({
+            where: { deviceId },
+            order: { createdAt: 'DESC' },
+            take: RESEND_WINDOW,
         });
         const ttlMs = this.ttlHours() * 3600 * 1000;
-        for (const command of pending) {
-            const now = new Date();
-            if (now.getTime() - command.createdAt.getTime() > ttlMs) {
-                await this.fail(command, 'Минув час очікування в черзі', now);
-                continue;
+        // Oldest first, so the device gets the commands in the order they were asked for.
+        for (let i = recent.length - 1; i >= 0; i--) {
+            const command = recent[i];
+            if (command.status === DeviceCommandStatus.PENDING) {
+                const now = new Date();
+                if (now.getTime() - command.createdAt.getTime() > ttlMs) {
+                    await this.fail(command, 'Минув час очікування в черзі', now);
+                    continue;
+                }
+                if (!(await this.write(deviceId, connection, command))) return;
+                this.logger.log(`device ${deviceId}: ${command.type} sent`);
+            } else if (this.awaitsReply(command)) {
+                if (!this.resendDue(command, connection)) continue;
+                // `recent` is newest first: everything before index i is newer. Writing an old
+                // START after a newer STOP would switch the mode back, so it is given up instead.
+                const newer = recent.slice(0, i).some((c) => isPreset(c) && c.status !== DeviceCommandStatus.FAILED);
+                if (newer) {
+                    await this.fail(command, 'Замінено новішою командою', new Date());
+                    continue;
+                }
+                if (command.attempts >= DEVICE_COMMAND_MAX_ATTEMPTS) {
+                    await this.fail(command, `Трекер не відповів після ${command.attempts} спроб`, new Date());
+                    continue;
+                }
+                if (!(await this.write(deviceId, connection, command))) return;
+                this.logger.log(`device ${deviceId}: ${command.type} resent (attempt ${command.attempts})`);
             }
-            try {
-                await connection.send(command.text);
-            } catch {
-                await this.fail(command, 'Не вдалося записати в з’єднання пристрою', new Date());
-                // The connection is broken: the rest stays queued for the next connection.
-                return;
-            }
-            command.status = DeviceCommandStatus.SENT;
-            command.sentAt = new Date();
-            await this.repo.save(command);
-            this.logger.log(`device ${deviceId}: ${command.type} sent`);
         }
+    }
+
+    /**
+     * A SENT preset command still waiting for its reply. Rows with attempts = 0 come from before
+     * resending existed and are left alone (no surprise START after a deploy).
+     */
+    private awaitsReply(command: DeviceCommand): boolean {
+        return (
+            command.status === DeviceCommandStatus.SENT &&
+            !command.acknowledgedAt &&
+            !command.error &&
+            command.attempts > 0 &&
+            isPreset(command)
+        );
+    }
+
+    private resendDue(command: DeviceCommand, connection: DeviceConnection): boolean {
+        if (!command.sentAt) return true;
+        // Written into an older connection: the device reconnected, the old socket was probably dead.
+        if (command.sentAt < connection.openedAt) return true;
+        return Date.now() - command.sentAt.getTime() >= this.resendSeconds() * 1000;
+    }
+
+    /** One write; on a write error the connection is dropped and the command stays as it was. */
+    private async write(deviceId: string, connection: DeviceConnection, command: DeviceCommand): Promise<boolean> {
+        try {
+            await connection.send(command.text);
+        } catch {
+            this.logger.warn(`device ${deviceId}: write failed, connection dropped; ${command.type} kept for the next one`);
+            this.connections.delete(deviceId, connection);
+            connection.close?.();
+            return false;
+        }
+        command.status = DeviceCommandStatus.SENT;
+        command.sentAt = new Date();
+        command.attempts = (command.attempts ?? 0) + 1;
+        await this.repo.save(command);
+        return true;
     }
 
     private async fail(command: DeviceCommand, error: string, at: Date): Promise<void> {
@@ -140,12 +202,22 @@ export class DeviceCommandsService {
         this.logger.warn(`device ${command.deviceId}: ${command.type} failed`);
     }
 
+    private resendSeconds(): number {
+        const raw = Number(this.config.get<string>('DEVICE_COMMAND_RESEND_SECONDS'));
+        return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_RESEND_SECONDS;
+    }
+
     private ttlHours(): number {
         const raw = Number(this.config.get<string>('DEVICE_COMMAND_TTL_HOURS'));
         return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_TTL_HOURS;
     }
 }
 
+
+/** Preset commands (MODE/LOCK) are idempotent, so writing one again is harmless. */
+function isPreset(command: DeviceCommand): boolean {
+    return command.type !== DeviceCommandType.CUSTOM;
+}
 
 /** Command keyword: the part before the first comma, upper-cased ("MODE,0,60,1" → "MODE"). */
 function commandKeyword(text: string): string {

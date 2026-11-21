@@ -2,7 +2,13 @@ import { connect, createServer as createTcpServer, Server as TcpServer, Socket }
 import { createServer as createHttpServer, Server as HttpServer } from 'http';
 import { ConfigService } from '@nestjs/config';
 import { FindOperator, Repository } from 'typeorm';
-import { DeviceCommandStatus, DeviceCommandType, DeviceProtocol, DeviceType } from '@pet-care/shared';
+import {
+    DEVICE_COMMAND_MAX_ATTEMPTS,
+    DeviceCommandStatus,
+    DeviceCommandType,
+    DeviceProtocol,
+    DeviceType,
+} from '@pet-care/shared';
 import { Device } from '../entities/device.entity';
 import { DeviceCommand } from '../entities/device-command.entity';
 import { Tlt2hAdapter } from '../receiver/tlt2h.adapter';
@@ -137,15 +143,23 @@ describe('DeviceCommandsService (queue)', () => {
         expect(now.status).toBe(DeviceCommandStatus.SENT);
     });
 
-    it('fails a command whose write fails and leaves the rest queued', async () => {
+    it('a failed write drops the dead connection and keeps the commands for the next one (OI-196)', async () => {
         const { repo, connections, commands } = makeCommands();
         await commands.enqueue(tracker, DeviceCommandType.START_WALK, undefined, null);
         await commands.enqueue(tracker, DeviceCommandType.STOP_WALK, undefined, null);
-        const broken: DeviceConnection = { openedAt: new Date(), send: () => Promise.reject(new Error('EPIPE')) };
+        const close = jest.fn();
+        const broken: DeviceConnection = { openedAt: new Date(), send: () => Promise.reject(new Error('EPIPE')), close };
         connections.set(DEVICE_ID, broken);
         await commands.flush(DEVICE_ID);
-        expect(repo.rows.map((r) => r.status)).toEqual([DeviceCommandStatus.FAILED, DeviceCommandStatus.PENDING]);
-        expect(repo.rows[0].failedAt).toBeInstanceOf(Date);
+        expect(repo.rows.map((r) => r.status)).toEqual([DeviceCommandStatus.PENDING, DeviceCommandStatus.PENDING]);
+        expect(close).toHaveBeenCalled();
+        expect(connections.isConnected(DEVICE_ID)).toBe(false);
+
+        const sent: string[] = [];
+        connections.set(DEVICE_ID, { openedAt: new Date(), send: async (t) => void sent.push(t) });
+        await commands.flush(DEVICE_ID);
+        expect(sent).toEqual(['MODE,1,10', 'MODE,0,60,1']);
+        expect(repo.rows.map((r) => r.attempts)).toEqual([1, 1]);
     });
 
     it('expires commands older than DEVICE_COMMAND_TTL_HOURS instead of sending them', async () => {
@@ -238,6 +252,103 @@ describe('DeviceCommandsService (queue)', () => {
             expect(await acked.acknowledge(DEVICE_ID, 'MODE,OK', new Date())).toBe(true);
             expect(await acked.acknowledge(DEVICE_ID, 'MODE,OK', new Date())).toBe(false);
             expect(await acked.acknowledge(DEVICE_ID, 'OK', new Date())).toBe(false);
+        });
+    });
+
+    // OI-196: a write into a dead socket "succeeds"; an unanswered preset command is written again.
+    describe('resend of unanswered commands', () => {
+        const ago = (ms: number) => new Date(Date.now() - ms);
+        async function sentStart(config: Record<string, string> = {}) {
+            const ctx = makeCommands(config);
+            const sent: string[] = [];
+            const connection: DeviceConnection = { openedAt: ago(10 * 60_000), send: async (t) => void sent.push(t) };
+            ctx.connections.set(DEVICE_ID, connection);
+            await ctx.commands.enqueue(tracker, DeviceCommandType.START_WALK, undefined, null);
+            sent.length = 0;
+            return { ...ctx, sent, connection };
+        }
+
+        it('is not written again before DEVICE_COMMAND_RESEND_SECONDS', async () => {
+            const { repo, commands, sent } = await sentStart();
+            await commands.flush(DEVICE_ID);
+            expect(sent).toEqual([]);
+            expect(repo.rows[0].attempts).toBe(1);
+        });
+
+        it('is written again on the next frame once the delay has passed', async () => {
+            const { repo, commands, sent } = await sentStart({ DEVICE_COMMAND_RESEND_SECONDS: '30' });
+            repo.rows[0].sentAt = ago(31_000);
+            await commands.flush(DEVICE_ID);
+            expect(sent).toEqual(['MODE,1,10']);
+            expect(repo.rows[0]).toMatchObject({ status: DeviceCommandStatus.SENT, attempts: 2 });
+            expect(repo.rows[0].sentAt!.getTime()).toBeGreaterThan(Date.now() - 5000);
+        });
+
+        it('is written again at once on a newer connection (the tracker reconnected)', async () => {
+            const { repo, connections, commands, sent } = await sentStart();
+            const fresh: string[] = [];
+            connections.set(DEVICE_ID, { openedAt: new Date(Date.now() + 1000), send: async (t) => void fresh.push(t) });
+            await commands.flush(DEVICE_ID);
+            expect(sent).toEqual([]);
+            expect(fresh).toEqual(['MODE,1,10']);
+            expect(repo.rows[0].attempts).toBe(2);
+        });
+
+        it(`gives up after ${DEVICE_COMMAND_MAX_ATTEMPTS} writes: FAILED «трекер не відповів»`, async () => {
+            const { repo, commands, sent } = await sentStart();
+            for (let i = 1; i < DEVICE_COMMAND_MAX_ATTEMPTS; i++) {
+                repo.rows[0].sentAt = ago(60_000);
+                await commands.flush(DEVICE_ID);
+            }
+            expect(sent).toHaveLength(DEVICE_COMMAND_MAX_ATTEMPTS - 1);
+            repo.rows[0].sentAt = ago(60_000);
+            await commands.flush(DEVICE_ID);
+            expect(sent).toHaveLength(DEVICE_COMMAND_MAX_ATTEMPTS - 1);
+            expect(repo.rows[0]).toMatchObject({
+                status: DeviceCommandStatus.FAILED,
+                attempts: DEVICE_COMMAND_MAX_ATTEMPTS,
+                error: `Трекер не відповів після ${DEVICE_COMMAND_MAX_ATTEMPTS} спроб`,
+            });
+        });
+
+        it('an acknowledged or error-answered command is never written again', async () => {
+            const { repo, commands, sent } = await sentStart();
+            await commands.acknowledge(DEVICE_ID, 'MODE,OK', new Date());
+            repo.rows[0].sentAt = ago(60_000);
+            await commands.flush(DEVICE_ID);
+            expect(sent).toEqual([]);
+
+            const other = await sentStart();
+            await other.commands.acknowledge(DEVICE_ID, 'MODE,ERROR', new Date());
+            other.repo.rows[0].sentAt = ago(60_000);
+            await other.commands.flush(DEVICE_ID);
+            expect(other.sent).toEqual([]);
+        });
+
+        it('a newer preset command supersedes an unanswered older one (no START after STOP)', async () => {
+            const { repo, commands, sent } = await sentStart();
+            await commands.enqueue(tracker, DeviceCommandType.STOP_WALK, undefined, null);
+            sent.length = 0;
+            repo.rows[0].sentAt = ago(60_000);
+            repo.rows[1].sentAt = ago(60_000);
+            await commands.flush(DEVICE_ID);
+            expect(sent).toEqual(['MODE,0,60,1']);
+            expect(repo.rows[0]).toMatchObject({ status: DeviceCommandStatus.FAILED, error: 'Замінено новішою командою' });
+            expect(repo.rows[1]).toMatchObject({ status: DeviceCommandStatus.SENT, attempts: 2 });
+        });
+
+        it('custom commands and rows from before resending (attempts 0) are never written again', async () => {
+            const { repo, connections, commands } = makeCommands();
+            const sent: string[] = [];
+            connections.set(DEVICE_ID, { openedAt: ago(10 * 60_000), send: async (t) => void sent.push(t) });
+            await commands.enqueue(tracker, DeviceCommandType.CUSTOM, '804,example.test,5030', null);
+            await commands.enqueue(tracker, DeviceCommandType.STOP_WALK, undefined, null);
+            sent.length = 0;
+            repo.rows[1].attempts = 0;
+            for (const r of repo.rows) r.sentAt = ago(60 * 60_000);
+            await commands.flush(DEVICE_ID);
+            expect(sent).toEqual([]);
+            expect(repo.rows.map((r) => r.status)).toEqual([DeviceCommandStatus.SENT, DeviceCommandStatus.SENT]);
         });
     });
 

@@ -87,6 +87,7 @@ export function toCommandDto(c: DeviceCommand): DeviceCommandDto {
         acknowledgedAt: iso(c.acknowledgedAt),
         failedAt: iso(c.failedAt),
         error: c.error,
+        attempts: c.attempts ?? 0,
     };
 }
 
