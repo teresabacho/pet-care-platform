@@ -8,6 +8,7 @@ import {
   type DeviceCommandDto,
   type DeviceCommandType,
   type DeviceDto,
+  type WalkTrackerCommandDto,
   type DeviceLastPositionDto,
   type DevicePetDto,
   type DeviceStatusDto,
@@ -156,6 +157,14 @@ export const devicesService = {
   /** Caretaker's phone for a booking (owner: only while a walk runs). Times only. */
   async getBookingPhoneStatus(bookingId: string): Promise<PhoneWalkStatusDto> {
     const { data } = await apiClient.get<PhoneWalkStatusDto>(`/bookings/${bookingId}/phone-status`)
+    return data
+  },
+
+  /** OI-192: commands «Почати / Завершити прогулянку» sent to the pet's tracker for this walk. */
+  async getWalkTrackerCommands(segmentId: string): Promise<WalkTrackerCommandDto[]> {
+    const { data } = await apiClient.get<WalkTrackerCommandDto[]>(
+      `/tracking/walk-segments/${segmentId}/tracker-commands`,
+    )
     return data
   },
 

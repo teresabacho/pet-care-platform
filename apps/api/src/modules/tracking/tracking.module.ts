@@ -15,6 +15,7 @@ import { TrackingAccessModule } from './access/tracking-access.module';
 import { DeviceFeedService } from './devices/device-feed.service';
 import { DeviceWalkResolver } from './devices/device-walk.resolver';
 import { DevicePositionsListener } from './devices/device-positions.listener';
+import { DevicesModule } from '../devices/devices.module';
 
 @Module({
     imports: [
@@ -22,6 +23,8 @@ import { DevicePositionsListener } from './devices/device-positions.listener';
         GeoModule,
         AuthModule,
         TrackingAccessModule,
+        // OI-192: «Почати / Завершити прогулянку» switch the pet's tracker into walk mode.
+        DevicesModule,
     ],
     controllers: [TrackingController],
     providers: [

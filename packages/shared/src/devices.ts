@@ -138,6 +138,13 @@ export interface DeviceCommandDto {
     error: string | null;
 }
 
+// OI-192: a command sent automatically to the pet's tracker by «Почати / Завершити прогулянку».
+// Shown on the walk card; never contains coordinates or the device's IMEI.
+export interface WalkTrackerCommandDto {
+    deviceName: string;
+    command: DeviceCommandDto;
+}
+
 // Technical state of a device. Never contains coordinates (serves support diagnostics).
 export interface DeviceStatusDto {
     deviceId: string;

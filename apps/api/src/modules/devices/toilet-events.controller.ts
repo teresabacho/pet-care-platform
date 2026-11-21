@@ -50,6 +50,19 @@ export class ToiletEventsController {
         return this.toilets.listForSession(sessionId);
     }
 
+    @Get('tracking/segments/:segmentId/toilet-events')
+    @ApiOperation({ summary: '«Туалетні» події однієї прогулянки, від її початку (власник або доглядальник)' })
+    @ApiResponse({ status: 200, description: 'Список подій цієї прогулянки' })
+    @ApiResponse({ status: 403, description: 'Ви не є учасником букінгу' })
+    @ApiResponse({ status: 404, description: 'Прогулянку не знайдено' })
+    async listForSegment(
+        @Param('segmentId', ParseUUIDPipe) segmentId: string,
+        @Request() req: { user: User },
+    ): Promise<ToiletEventDto[]> {
+        const segment = await this.access.assertSegmentParticipant(segmentId, req.user.id);
+        return this.toilets.listForSegment(segment);
+    }
+
     @Get('tracking/segments/:segmentId/stops')
     @ApiOperation({
         summary:

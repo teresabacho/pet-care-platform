@@ -33,6 +33,12 @@ export class DeviceCommand {
     @Column({ name: 'requested_by', type: 'uuid', nullable: true })
     requestedBy: string | null;
 
+    // OI-192: set when the command was sent automatically by «Почати / Завершити прогулянку»
+    // for this walk segment (null = sent by hand from the device page or the CLI).
+    @Index()
+    @Column({ name: 'walk_segment_id', type: 'uuid', nullable: true })
+    walkSegmentId: string | null;
+
     @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
     createdAt: Date;
 

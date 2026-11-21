@@ -121,6 +121,20 @@ export class ToiletEventsService {
         return rows.map(toDto);
     }
 
+    /**
+     * Button/stop events of one walk only (OI-191): the walk's session, from its start to its end
+     * (still running → up to now). The live counter must not count the earlier walks of a boarding.
+     */
+    async listForSegment(segment: { sessionId: string; startedAt: Date; endedAt: Date | null }): Promise<ToiletEventDto[]> {
+        const rows = (await this.dataSource.query(
+            `SELECT ${SELECT_COLUMNS} FROM toilet_events
+             WHERE session_id = $1 AND occurred_at >= $2 AND ($3::timestamptz IS NULL OR occurred_at <= $3)
+             ORDER BY occurred_at`,
+            [segment.sessionId, segment.startedAt, segment.endedAt],
+        )) as ToiletRow[];
+        return rows.map(toDto);
+    }
+
     async listForDevice(deviceId: string): Promise<ToiletEventDto[]> {
         const rows = (await this.dataSource.query(
             `SELECT ${SELECT_COLUMNS} FROM toilet_events WHERE device_id = $1 ORDER BY occurred_at`,

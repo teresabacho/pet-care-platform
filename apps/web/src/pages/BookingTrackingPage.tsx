@@ -34,6 +34,7 @@ import type { Booking } from '../types'
 import { cn } from '@/lib/utils'
 import PhoneLinkStatus from '@/components/devices/PhoneLinkStatus'
 import SegmentStopsCard from '@/components/devices/SegmentStopsCard'
+import WalkTrackerStatus from '@/components/devices/WalkTrackerStatus'
 import { usePhoneWalkStatus } from '@/hooks/usePhoneWalkStatus'
 import { devicesService } from '../services/devices.service'
 
@@ -222,12 +223,24 @@ export default function BookingTrackingPage() {
     }
   }, [bookingId])
 
-  // ── «Туалетні» події сесії (для лічильника в панелі доглядальника) ──────
+  // OI-192: tracker walk-mode status — the running walk, or the one that ended within the last hour
+  // (so «повертаємо звичайний режим» stays visible after «Завершити»).
+  const trackerSegment = useMemo(() => {
+    if (activeSegment) return activeSegment
+    const last = segments[segments.length - 1]
+    if (!last?.endedAt) return null
+    return Date.now() - new Date(last.endedAt).getTime() < 3600_000 ? last : null
+  }, [activeSegment, segments])
+
+  // ── «Туалетні» події поточної прогулянки (лічильник у панелі доглядальника) ──
+  // OI-191: лише від початку активної прогулянки, не за всю перетримку.
+  const activeSegmentId = activeSegment?.id ?? null
   useEffect(() => {
-    if (!session) return
+    setToiletEvents([])
+    if (!activeSegmentId) return
     let cancelled = false
     trackingService
-      .getToiletEvents(session.id)
+      .getSegmentToiletEvents(activeSegmentId)
       .then((list) => {
         if (!cancelled) setToiletEvents(list)
       })
@@ -235,7 +248,7 @@ export default function BookingTrackingPage() {
     return () => {
       cancelled = true
     }
-  }, [session])
+  }, [activeSegmentId])
 
   // ── WS handlers ────────────────────────────────────────────────────────
   const handleLivePoint = useCallback((p: LivePoint) => {
@@ -605,6 +618,13 @@ export default function BookingTrackingPage() {
         </div>
       )}
 
+      {/* OI-192: the owner sees whether the pet's tracker switched to walk mode */}
+      {isOwner && activeSegment && (
+        <div className="mb-3">
+          <WalkTrackerStatus segmentId={activeSegment.id} live={bookingActive} />
+        </div>
+      )}
+
       <div className="rounded-lg overflow-hidden border border-zinc-200 mb-2">
         <div ref={mapRef} className="w-full h-[480px]" />
       </div>
@@ -658,6 +678,7 @@ export default function BookingTrackingPage() {
             {toiletError && (
               <p className="text-xs text-red-600 mt-1">{toiletError}</p>
             )}
+            {trackerSegment && <WalkTrackerStatus segmentId={trackerSegment.id} live={bookingActive} />}
           </div>
           {activeSegment ? (
             <div className="flex items-center gap-2">
