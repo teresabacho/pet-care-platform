@@ -34,6 +34,7 @@ export class DeviceCommandsService {
         type: DeviceCommandType,
         custom: string | undefined,
         requestedBy: string | null,
+        walkSegmentId: string | null = null,
     ): Promise<DeviceCommand> {
         if (!commandAdapter(device.protocol)) {
             throw new BadRequestException('Цей пристрій не приймає команд');
@@ -47,7 +48,7 @@ export class DeviceCommandsService {
             );
         }
         const command = await this.repo.save(
-            this.repo.create({ deviceId: device.id, type, text, status: DeviceCommandStatus.PENDING, requestedBy }),
+            this.repo.create({ deviceId: device.id, type, text, status: DeviceCommandStatus.PENDING, requestedBy, walkSegmentId }),
         );
         this.logger.log(`device ${device.id}: ${type} queued`);
         await this.flush(device.id);

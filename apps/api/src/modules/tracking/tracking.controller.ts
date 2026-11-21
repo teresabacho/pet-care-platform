@@ -7,6 +7,8 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { TrackingService } from './tracking.service';
 import { TrackingGateway } from './tracking.gateway';
 import { GpsEmulatorService } from './emulator/gps-emulator.service';
+import { User } from '../auth/entities/user.entity';
+import { WalkTrackerCommandsService } from '../devices/control/walk-tracker-commands.service';
 
 @ApiTags('tracking')
 @ApiBearerAuth()
@@ -19,6 +21,7 @@ export class TrackingController {
         private readonly trackingService: TrackingService,
         private readonly trackingGateway: TrackingGateway,
         private readonly gpsEmulator: GpsEmulatorService,
+        private readonly walkTracker: WalkTrackerCommandsService,
     ) {}
 
     @Post('sessions/:sessionId/walk-segments')
@@ -30,9 +33,9 @@ export class TrackingController {
     @ApiResponse({ status: 409, description: 'Active segment already exists' })
     async startWalkSegment(
         @Param('sessionId', ParseUUIDPipe) sessionId: string,
-        @CurrentUser('id') caretakerId: string,
+        @CurrentUser() caretaker: User,
     ) {
-        const segment = await this.trackingService.startWalkSegment(sessionId, caretakerId);
+        const segment = await this.trackingService.startWalkSegment(sessionId, caretaker.id);
         // Do not fail segment creation if the emit or the emulator fails.
         try {
             this.trackingGateway.emitWalkStarted(segment.sessionId, segment.id);
@@ -44,6 +47,10 @@ export class TrackingController {
         } catch (err) {
             this.logger.warn(`gpsEmulator.start failed: ${(err as Error).message}`);
         }
+        // OI-192: walk mode on the pet's tracker. Never blocks the walk (the service logs and swallows).
+        await this.walkTracker.onWalkStarted(segment.id, caretaker).catch((err: unknown) => {
+            this.logger.warn(`auto START_WALK failed: ${(err as Error).message}`);
+        });
         return segment;
     }
 
@@ -55,9 +62,9 @@ export class TrackingController {
     @ApiResponse({ status: 404, description: 'Segment not found' })
     async completeWalkSegment(
         @Param('segmentId', ParseUUIDPipe) segmentId: string,
-        @CurrentUser('id') caretakerId: string,
+        @CurrentUser() caretaker: User,
     ) {
-        const segment = await this.trackingService.completeWalkSegment(segmentId, caretakerId);
+        const segment = await this.trackingService.completeWalkSegment(segmentId, caretaker.id);
         try {
             this.trackingGateway.emitWalkEnded(segment.sessionId, segment.id);
         } catch (err) {
@@ -68,6 +75,9 @@ export class TrackingController {
         } catch (err) {
             this.logger.warn(`gpsEmulator.stop failed: ${(err as Error).message}`);
         }
+        await this.walkTracker.onWalkEnded(segment.id, caretaker).catch((err: unknown) => {
+            this.logger.warn(`auto STOP_WALK failed: ${(err as Error).message}`);
+        });
         return segment;
     }
 

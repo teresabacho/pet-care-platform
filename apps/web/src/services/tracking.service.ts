@@ -101,9 +101,10 @@ export const trackingService = {
     await apiClient.delete(`/tracking/segments/${segmentId}/toilet-events/${eventId}`)
   },
 
-  async getToiletEvents(sessionId: string): Promise<ToiletEventDto[]> {
+  /** OI-191: «туалет» events of one walk only (from its start), for the live counter. */
+  async getSegmentToiletEvents(segmentId: string): Promise<ToiletEventDto[]> {
     const { data } = await apiClient.get<ToiletEventDto[]>(
-      `/tracking/sessions/${sessionId}/toilet-events`,
+      `/tracking/segments/${segmentId}/toilet-events`,
     )
     return data
   },

@@ -39,6 +39,8 @@ import { DeviceEventsService } from './events/device-events.service';
 import { DeviceEventsScheduler } from './events/device-events.scheduler';
 import { PhoneWalkStatusService } from './events/phone-walk-status.service';
 import { PhoneWalkStatusController } from './events/phone-walk-status.controller';
+import { WalkTrackerCommandsService } from './control/walk-tracker-commands.service';
+import { WalkTrackerController } from './control/walk-tracker.controller';
 
 @Module({
     imports: [
@@ -70,6 +72,7 @@ import { PhoneWalkStatusController } from './events/phone-walk-status.controller
         DeviceAdminController,
         DeviceModelsController,
         PhoneWalkStatusController,
+        WalkTrackerController,
     ],
     providers: [
         DevicesService,
@@ -89,6 +92,7 @@ import { PhoneWalkStatusController } from './events/phone-walk-status.controller
         DeviceEventsService,
         DeviceEventsScheduler,
         PhoneWalkStatusService,
+        WalkTrackerCommandsService,
     ],
     exports: [
         DevicesService,
@@ -103,6 +107,7 @@ import { PhoneWalkStatusController } from './events/phone-walk-status.controller
         DeviceTrackService,
         WalkAnalysisService,
         DeviceEventsService,
+        WalkTrackerCommandsService,
     ],
 })
 export class DevicesModule {}
