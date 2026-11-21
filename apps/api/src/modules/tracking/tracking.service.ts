@@ -1,4 +1,4 @@
-import {BadRequestException, ConflictException, Injectable} from '@nestjs/common';
+import {BadRequestException, ConflictException, Injectable, Logger} from '@nestjs/common';
 import {Cron, Interval} from '@nestjs/schedule';
 import {ConfigService} from '@nestjs/config';
 import {TrackingRepository} from './tracking.repository';
@@ -7,15 +7,19 @@ import {WalkSegment} from './entities/walk-segment.entity';
 import {SendPointDto} from './dto/send-point.dto';
 import {PointBufferService} from './point-buffer.service';
 import {TrackingAccessService} from './access/tracking-access.service';
+import {WalkTrackerCommandsService} from '../devices/control/walk-tracker-commands.service';
 import {TrackingSessionStatus, TrackPointSource, WalkSegmentStatus} from '@pet-care/shared';
 
 @Injectable()
 export class TrackingService {
+    private readonly logger = new Logger(TrackingService.name);
+
     constructor(
         private readonly trackingRepository: TrackingRepository,
         private readonly configService: ConfigService,
         private readonly pointBuffer: PointBufferService,
         private readonly access: TrackingAccessService,
+        private readonly walkTracker: WalkTrackerCommandsService,
     ) {}
 
     // TrackingSession is created when both parties confirm handover (Phase 3.5)
@@ -39,6 +43,14 @@ export class TrackingService {
         }
 
         await this.trackingRepository.updateSessionStatus(session.id, TrackingSessionStatus.COMPLETED, new Date());
+
+        // OI-193: walks closed here would leave the tracker in walk mode (10 s fixes, battery
+        // gone in about a day). The system sends STOP_WALK; it never blocks completing the booking.
+        for (const segment of openSegments) {
+            await this.walkTracker.onWalkClosedBySystem(segment.id).catch((err: unknown) => {
+                this.logger.warn(`walk ${segment.id}: system STOP_WALK skipped: ${err instanceof Error ? err.message : String(err)}`);
+            });
+        }
     }
 
     async cancelSession(bookingId: string): Promise<void> {

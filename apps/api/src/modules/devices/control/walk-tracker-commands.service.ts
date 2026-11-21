@@ -27,6 +27,8 @@ import { toCommandDto } from './device-status.service';
  * - STOP_WALK goes only to trackers that got an automatic START_WALK for this very walk, and only
  *   if no other ACTIVE walk still uses that tracker. A walk mode the owner switched on by hand is
  *   left alone.
+ * - OI-193: a walk the server closes on booking completion (`completeSession`) gets the same STOP_WALK,
+ *   on behalf of the system (`requested_by` null).
  * - Nothing here ever throws: a missing tracker, missing access or a failed enqueue is logged
  *   (ids and types only) and the walk starts / ends as usual.
  */
@@ -63,6 +65,20 @@ export class WalkTrackerCommandsService {
 
     /** After a walk segment was completed: STOP_WALK where we switched walk mode on. Never throws. */
     async onWalkEnded(segmentId: string, actor: DeviceActor): Promise<void> {
+        await this.stopStarted(segmentId, actor);
+    }
+
+    /**
+     * OI-193: the server closed a running walk because the booking was completed (`completeSession`).
+     * The caretaker has no device access any more, so STOP_WALK goes on behalf of the system
+     * (`requested_by` null, no [K2] check) — same rule as `onWalkEnded`. Never throws.
+     */
+    async onWalkClosedBySystem(segmentId: string): Promise<void> {
+        await this.stopStarted(segmentId, null);
+    }
+
+    /** STOP_WALK to trackers that got an automatic START_WALK for this walk; `actor` null = system. */
+    private async stopStarted(segmentId: string, actor: DeviceActor | null): Promise<void> {
         try {
             const started = await this.commandsRepo.find({
                 where: { walkSegmentId: segmentId, type: DeviceCommandType.START_WALK },
@@ -76,7 +92,11 @@ export class WalkTrackerCommandsService {
                     this.logger.log(`walk ${segmentId}: device ${device.id}: STOP_WALK skipped, another walk runs`);
                     continue;
                 }
-                await this.send(device, DeviceCommandType.STOP_WALK, actor, segmentId);
+                if (actor) {
+                    await this.send(device, DeviceCommandType.STOP_WALK, actor, segmentId);
+                } else if (device.isActive) {
+                    await this.enqueue(device, DeviceCommandType.STOP_WALK, null, segmentId);
+                }
             }
         } catch (err) {
             this.logger.warn(`walk ${segmentId}: auto STOP_WALK skipped: ${message(err)}`);
@@ -114,8 +134,12 @@ export class WalkTrackerCommandsService {
             this.logger.log(`walk ${segmentId}: device ${device.id}: auto ${type} skipped, no access`);
             return;
         }
+        await this.enqueue(device, type, actor.id, segmentId);
+    }
+
+    private async enqueue(device: Device, type: DeviceCommandType, requestedBy: string | null, segmentId: string): Promise<void> {
         try {
-            await this.commands.enqueue(device, type, undefined, actor.id, segmentId);
+            await this.commands.enqueue(device, type, undefined, requestedBy, segmentId);
         } catch (err) {
             this.logger.warn(`walk ${segmentId}: device ${device.id}: auto ${type} failed: ${message(err)}`);
         }
