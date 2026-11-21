@@ -68,19 +68,26 @@ export class DeviceCommandsService {
     }
 
     /**
-     * A command reply from the device ("MODE,1,10,OK"): mark the newest matching SENT command
-     * as acknowledged. Returns whether one matched.
+     * A command reply from the device: mark the newest matching SENT, not yet acknowledged command.
+     * The real MT710 echoes only the command keyword ("MODE,OK" for "MODE,0,60,1", "LOCK,OK",
+     * "804,OK"); a full echo ("MODE,1,10,OK") is preferred when present. Matching is
+     * case-insensitive. Returns whether one matched.
      */
     async acknowledge(deviceId: string, reply: string, at: Date): Promise<boolean> {
         const m = /^(.*?),?\s*(OK|ERROR|FAIL(?:ED)?)$/i.exec(reply.trim());
         const echoed = (m ? m[1] : reply).trim().toUpperCase();
         const ok = !m || m[2].toUpperCase() === 'OK';
+        if (!echoed) return false;
         const sent = await this.repo.find({
             where: { deviceId, status: DeviceCommandStatus.SENT, acknowledgedAt: IsNull() },
-            order: { sentAt: 'DESC' },
+            order: { sentAt: 'DESC', createdAt: 'DESC' },
             take: 20,
         });
-        const command = sent.find((c) => c.text.toUpperCase() === echoed) ?? null;
+        const keyword = commandKeyword(echoed);
+        const command =
+            sent.find((c) => c.text.trim().toUpperCase() === echoed) ??
+            sent.find((c) => commandKeyword(c.text) === keyword) ??
+            null;
         if (!command) return false;
         if (ok) command.acknowledgedAt = at;
         else command.error = 'Пристрій відповів помилкою';
@@ -138,3 +145,8 @@ export class DeviceCommandsService {
     }
 }
 
+
+/** Command keyword: the part before the first comma, upper-cased ("MODE,0,60,1" → "MODE"). */
+function commandKeyword(text: string): string {
+    return text.split(',')[0].trim().toUpperCase();
+}

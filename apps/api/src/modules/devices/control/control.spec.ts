@@ -39,9 +39,10 @@ function memoryRepo(): Repository<DeviceCommand> & { rows: DeviceCommand[] } {
         let out = rows.filter((r) => matches(r, opts.where));
         const [key, dir] = Object.entries(opts.order ?? {})[0] ?? [];
         if (key) {
-            const val = (r: DeviceCommand): number =>
-                ((r as unknown as Record<string, Date | null>)[key]?.getTime() ?? 0) + Number(r.id) / 1e6;
-            out = out.sort((a, b) => (dir === 'DESC' ? val(b) - val(a) : val(a) - val(b)));
+            // Same time (two commands in one millisecond) → insertion order (id) breaks the tie.
+            const val = (r: DeviceCommand): number => (r as unknown as Record<string, Date | null>)[key]?.getTime() ?? 0;
+            const cmp = (a: DeviceCommand, b: DeviceCommand): number => val(a) - val(b) || Number(a.id) - Number(b.id);
+            out = out.sort((a, b) => (dir === 'DESC' ? cmp(b, a) : cmp(a, b)));
         }
         return out.slice(0, opts.take ?? out.length).map((r) => ({ ...r }));
     };
@@ -167,6 +168,77 @@ describe('DeviceCommandsService (queue)', () => {
         expect(repo.rows[0].acknowledgedAt).toBeInstanceOf(Date);
         expect(repo.rows[1].acknowledgedAt).toBeNull();
         expect(await commands.acknowledge(DEVICE_ID, 'REBOOT,OK', new Date())).toBe(false);
+    });
+
+    // Real MT710 replies (OI-188): it echoes only the command keyword.
+    describe('keyword-only replies of the real MT710', () => {
+        async function sentCommands(...types: DeviceCommandType[]) {
+            const ctx = makeCommands();
+            ctx.connections.set(DEVICE_ID, { openedAt: new Date(), send: async () => undefined });
+            for (const type of types) await ctx.commands.enqueue(tracker, type, undefined, null);
+            return ctx;
+        }
+
+        it('"MODE,OK" acknowledges STOP_WALK ("MODE,0,60,1")', async () => {
+            const { repo, commands } = await sentCommands(DeviceCommandType.STOP_WALK);
+            expect(await commands.acknowledge(DEVICE_ID, 'MODE,OK', new Date())).toBe(true);
+            expect(repo.rows[0].acknowledgedAt).toBeInstanceOf(Date);
+            expect(repo.rows[0].error).toBeNull();
+        });
+
+        it('"mode,ok" (any case) acknowledges START_WALK ("MODE,1,10")', async () => {
+            const { repo, commands } = await sentCommands(DeviceCommandType.START_WALK);
+            expect(await commands.acknowledge(DEVICE_ID, 'mode,ok', new Date())).toBe(true);
+            expect(repo.rows[0].acknowledgedAt).toBeInstanceOf(Date);
+        });
+
+        it('"LOCK,OK" acknowledges WALK_60_MIN ("LOCK,10,60") and leaves a pending MODE alone', async () => {
+            const { repo, commands } = await sentCommands(DeviceCommandType.WALK_60_MIN, DeviceCommandType.STOP_WALK);
+            expect(await commands.acknowledge(DEVICE_ID, 'LOCK,OK', new Date())).toBe(true);
+            expect(repo.rows[0].acknowledgedAt).toBeInstanceOf(Date);
+            expect(repo.rows[1].acknowledgedAt).toBeNull();
+        });
+
+        it('"804,OK" acknowledges a custom server switch', async () => {
+            const { repo, connections, commands } = makeCommands();
+            connections.set(DEVICE_ID, { openedAt: new Date(), send: async () => undefined });
+            await commands.enqueue(tracker, DeviceCommandType.CUSTOM, '804,example.test,5030', null);
+            expect(await commands.acknowledge(DEVICE_ID, '804,OK', new Date())).toBe(true);
+            expect(repo.rows[0].acknowledgedAt).toBeInstanceOf(Date);
+        });
+
+        it('"MODE,ERROR" marks the command with an error, not acknowledged', async () => {
+            const { repo, commands } = await sentCommands(DeviceCommandType.STOP_WALK);
+            expect(await commands.acknowledge(DEVICE_ID, 'MODE,ERROR', new Date())).toBe(true);
+            expect(repo.rows[0].acknowledgedAt).toBeNull();
+            expect(repo.rows[0].error).toBe('Пристрій відповів помилкою');
+        });
+
+        it('with two pending MODE commands the newest wins', async () => {
+            const { repo, commands } = await sentCommands(DeviceCommandType.START_WALK, DeviceCommandType.STOP_WALK);
+            expect(await commands.acknowledge(DEVICE_ID, 'MODE,OK', new Date())).toBe(true);
+            expect(repo.rows[0].acknowledgedAt).toBeNull();
+            expect(repo.rows[1].acknowledgedAt).toBeInstanceOf(Date);
+            // The next reply goes to the older one.
+            expect(await commands.acknowledge(DEVICE_ID, 'MODE,OK', new Date())).toBe(true);
+            expect(repo.rows[0].acknowledgedAt).toBeInstanceOf(Date);
+        });
+
+        it('a full echo is preferred over a newer keyword match', async () => {
+            const { repo, commands } = await sentCommands(DeviceCommandType.START_WALK, DeviceCommandType.STOP_WALK);
+            expect(await commands.acknowledge(DEVICE_ID, 'MODE,1,10,OK', new Date())).toBe(true);
+            expect(repo.rows[0].acknowledgedAt).toBeInstanceOf(Date);
+            expect(repo.rows[1].acknowledgedAt).toBeNull();
+        });
+
+        it('returns false when nothing is pending', async () => {
+            const { commands } = await sentCommands();
+            expect(await commands.acknowledge(DEVICE_ID, 'MODE,OK', new Date())).toBe(false);
+            const { commands: acked } = await sentCommands(DeviceCommandType.STOP_WALK);
+            expect(await acked.acknowledge(DEVICE_ID, 'MODE,OK', new Date())).toBe(true);
+            expect(await acked.acknowledge(DEVICE_ID, 'MODE,OK', new Date())).toBe(false);
+            expect(await acked.acknowledge(DEVICE_ID, 'OK', new Date())).toBe(false);
+        });
     });
 
     it('rejects commands for devices that take none', async () => {
