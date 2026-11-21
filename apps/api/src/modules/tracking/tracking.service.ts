@@ -29,6 +29,18 @@ export class TrackingService {
     }
 
     async completeSession(bookingId: string): Promise<void> {
+        await this.closeSession(bookingId, TrackingSessionStatus.COMPLETED);
+    }
+
+    // OI-198: cancelling an IN_PROGRESS booking closes a running walk the same way as completing it.
+    async cancelSession(bookingId: string): Promise<void> {
+        await this.closeSession(bookingId, TrackingSessionStatus.CANCELLED);
+    }
+
+    private async closeSession(
+        bookingId: string,
+        status: TrackingSessionStatus.COMPLETED | TrackingSessionStatus.CANCELLED,
+    ): Promise<void> {
         const session = await this.trackingRepository.findSessionByBookingId(bookingId);
         if (!session) return;
 
@@ -42,21 +54,15 @@ export class TrackingService {
             await this.trackingRepository.completeSegment(segment.id, distances);
         }
 
-        await this.trackingRepository.updateSessionStatus(session.id, TrackingSessionStatus.COMPLETED, new Date());
+        await this.trackingRepository.updateSessionStatus(session.id, status, new Date());
 
-        // OI-193: walks closed here would leave the tracker in walk mode (10 s fixes, battery
-        // gone in about a day). The system sends STOP_WALK; it never blocks completing the booking.
+        // OI-193 / OI-198: walks closed here would leave the tracker in walk mode (10 s fixes,
+        // battery gone in about a day). The system sends STOP_WALK; it never blocks the booking.
         for (const segment of openSegments) {
             await this.walkTracker.onWalkClosedBySystem(segment.id).catch((err: unknown) => {
                 this.logger.warn(`walk ${segment.id}: system STOP_WALK skipped: ${err instanceof Error ? err.message : String(err)}`);
             });
         }
-    }
-
-    async cancelSession(bookingId: string): Promise<void> {
-        const session = await this.trackingRepository.findSessionByBookingId(bookingId);
-        if (!session) return;
-        await this.trackingRepository.updateSessionStatus(session.id, TrackingSessionStatus.CANCELLED, new Date());
     }
 
     async startWalkSegment(sessionId: string, caretakerId: string): Promise<WalkSegment> {

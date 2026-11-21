@@ -341,6 +341,78 @@ describe('OI-192 walk mode on walk start/end, OI-191 toilet events per walk (e2e
         });
     });
 
+    describe('OI-198: IN_PROGRESS booking cancelled while the walk still runs', () => {
+        const cancelBooking = (f: TrackingFixture, bookingId: string) =>
+            request(server())
+                .patch(`/bookings/${bookingId}/status`)
+                .set(auth(f.owner))
+                .send({ status: BookingStatus.CANCELLED, cancellationReason: 'Тест' })
+                .expect(200);
+        const sessionStatus = async (sessionId: string): Promise<string> =>
+            (await dataSource.query<{ status: string }[]>('SELECT status FROM tracking_sessions WHERE id = $1', [sessionId]))[0]
+                .status;
+
+        it('the walk is closed, the session CANCELLED and the system queues STOP_WALK (requested_by null)', async () => {
+            const { bookingId, sessionId } = await createInProgressBooking(app, dataSource, fx, ServiceType.PET_SITTING);
+            const segmentId = await startWalk(fx, sessionId);
+            const res = await cancelBooking(fx, bookingId);
+            expect(res.body.status).toBe(BookingStatus.CANCELLED);
+            expect(await segmentStatus(segmentId)).toBe('COMPLETED');
+            expect(await sessionStatus(sessionId)).toBe('CANCELLED');
+            const rows = await commandsOf(segmentId);
+            expect(rows.map((r) => [r.type, r.requested_by])).toEqual([
+                [DeviceCommandType.START_WALK, fx.caretaker.id],
+                [DeviceCommandType.STOP_WALK, null],
+            ]);
+            expect(rows[1].device_id).toBe(trackerId);
+        });
+
+        it('no automatic START for this walk: no STOP on cancel', async () => {
+            const { bookingId, sessionId } = await createInProgressBooking(app, dataSource, fx, ServiceType.PET_SITTING);
+            jest.spyOn(app.get(DeviceAccessService), 'require').mockRejectedValue(new ForbiddenException());
+            const segmentId = await startWalk(fx, sessionId);
+            jest.restoreAllMocks();
+            await cancelBooking(fx, bookingId);
+            expect(await segmentStatus(segmentId)).toBe('COMPLETED');
+            expect(await commandsOf(segmentId)).toEqual([]);
+        });
+
+        it('another running walk still uses the tracker: no STOP on cancel', async () => {
+            const first = await createInProgressBooking(app, dataSource, fx, ServiceType.PET_SITTING);
+            const second = await createInProgressBooking(app, dataSource, fx, ServiceType.PET_SITTING);
+            const a = await startWalk(fx, first.sessionId);
+            const b = await startWalk(fx, second.sessionId);
+            await cancelBooking(fx, first.bookingId);
+            expect((await commandsOf(a)).map((r) => r.type)).toEqual([DeviceCommandType.START_WALK]);
+            await endWalk(fx, b);
+            expect((await commandsOf(b)).map((r) => r.type)).toEqual([
+                DeviceCommandType.START_WALK,
+                DeviceCommandType.STOP_WALK,
+            ]);
+        });
+
+        it('enqueue throws: the cancel still succeeds and the walk is closed', async () => {
+            const { bookingId, sessionId } = await createInProgressBooking(app, dataSource, fx, ServiceType.PET_SITTING);
+            const segmentId = await startWalk(fx, sessionId);
+            jest.spyOn(app.get(DeviceCommandsService), 'enqueue').mockRejectedValue(new Error('db down'));
+            await cancelBooking(fx, bookingId);
+            jest.restoreAllMocks();
+            expect(await segmentStatus(segmentId)).toBe('COMPLETED');
+            expect((await commandsOf(segmentId)).map((r) => r.type)).toEqual([DeviceCommandType.START_WALK]);
+        });
+
+        it('cancelled with no running walk: nothing is sent', async () => {
+            const { bookingId, sessionId } = await createInProgressBooking(app, dataSource, fx, ServiceType.PET_SITTING);
+            const segmentId = await startWalk(fx, sessionId);
+            await endWalk(fx, segmentId);
+            await cancelBooking(fx, bookingId);
+            expect((await commandsOf(segmentId)).map((r) => r.type)).toEqual([
+                DeviceCommandType.START_WALK,
+                DeviceCommandType.STOP_WALK,
+            ]);
+        });
+    });
+
     describe('OI-191: GET /tracking/segments/:id/toilet-events counts the current walk only', () => {
         it('a «туалет» of an earlier walk of the same boarding is not counted', async () => {
             const { sessionId } = await createInProgressBooking(app, dataSource, bare, ServiceType.PET_SITTING);
