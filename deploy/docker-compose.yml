@@ -1,6 +1,7 @@
 # Production stack on the VPS: API with the GPS receiver + PostgreSQL/PostGIS + Redis + MinIO (photos,
 # videos, documents) + Caddy (HTTPS, also serves the web site as static files from ./site/current and
-# proxies the two MinIO bucket paths, so browsers reach files on the same https host).
+# proxies the two MinIO bucket paths, so browsers reach files on the same https host) + OSRM (road travel
+# times for the booking reachability check).
 # Lives in /opt/petcare on the server next to `app-secrets` (created by init-secrets.sh, never in git)
 # and `host.conf` (PUBLIC_HOST=...). Images are built on the Mac and shipped with deploy.sh.
 name: petcare
@@ -69,6 +70,25 @@ services:
         mc mb --ignore-existing pc/pet-care-private &&
         mc anonymous set download pc/pet-care-public
 
+  # Road travel times (car profile, Lviv) for the booking reachability check (level «б»). The graph is
+  # prepared on the Mac by tools/routing/prepare-osrm.sh and copied to ./osrm by deploy.sh. Internal
+  # only (no published port): the API calls http://osrm:5000. Measured ~90 MiB heap + ~26 MiB page cache.
+  # If it is down, bookings are still accepted and the API logs TRAVEL_TIME_UNAVAILABLE.
+  osrm:
+    image: ghcr.io/project-osrm/osrm-backend:v6.0.0
+    restart: unless-stopped
+    command: osrm-routed --algorithm mld --max-table-size 100 --threads 2 /data/car/lviv.osrm
+    mem_limit: 200m
+    memswap_limit: 300m
+    volumes:
+      - ./osrm:/data:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null 'http://127.0.0.1:5000/nearest/v1/driving/24.0297,49.8397' || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
   api:
     image: petcare-api:latest
     restart: unless-stopped
@@ -105,6 +125,9 @@ services:
       S3_PUBLIC_BUCKET: pet-care-public
       S3_PRIVATE_BUCKET: pet-care-private
       S3_FORCE_PATH_STYLE: "true"
+      # Booking reachability check: OSRM car profile inside the compose network (no secret).
+      OSRM_URL: http://osrm:5000
+      BOOKING_TRAVEL_MODE: car
     ports:
       # Device ports are public; the REST API (3000) is reached only through Caddy.
       - "5030:5030"   # MT710, tlt2h over TCP
