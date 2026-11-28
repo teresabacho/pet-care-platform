@@ -221,11 +221,34 @@ describe('DeviceCommandsService (queue)', () => {
             expect(repo.rows[0].acknowledgedAt).toBeInstanceOf(Date);
         });
 
-        it('"MODE,ERROR" marks the command with an error, not acknowledged', async () => {
+        it('"MODE,ERROR" marks the command FAILED with an error, not acknowledged', async () => {
             const { repo, commands } = await sentCommands(DeviceCommandType.STOP_WALK);
             expect(await commands.acknowledge(DEVICE_ID, 'MODE,ERROR', new Date())).toBe(true);
             expect(repo.rows[0].acknowledgedAt).toBeNull();
-            expect(repo.rows[0].error).toBe('Пристрій відповів помилкою');
+            expect(repo.rows[0]).toMatchObject({ status: DeviceCommandStatus.FAILED, error: 'Пристрій відповів помилкою' });
+            expect(repo.rows[0].failedAt).toBeInstanceOf(Date);
+        });
+
+        // OI-212: the official MT710 protocol answers a failed command with "<keyword>,FS".
+        it('"MODE,FS" (any case) marks the command FAILED, not acknowledged', async () => {
+            const { repo, commands } = await sentCommands(DeviceCommandType.START_WALK);
+            expect(await commands.acknowledge(DEVICE_ID, 'MODE,FS', new Date())).toBe(true);
+            expect(repo.rows[0].acknowledgedAt).toBeNull();
+            expect(repo.rows[0]).toMatchObject({ status: DeviceCommandStatus.FAILED, error: 'Пристрій відповів помилкою' });
+
+            const lower = await sentCommands(DeviceCommandType.WALK_60_MIN);
+            expect(await lower.commands.acknowledge(DEVICE_ID, ' lock , fs ', new Date())).toBe(true);
+            expect(lower.repo.rows[0]).toMatchObject({ status: DeviceCommandStatus.FAILED, acknowledgedAt: null });
+        });
+
+        it('"FS" only counts as the last comma-separated token, not inside a word', async () => {
+            const { repo, commands } = await sentCommands(DeviceCommandType.START_WALK);
+            // No command "MODEFS" was sent, so nothing matches and nothing is marked failed.
+            expect(await commands.acknowledge(DEVICE_ID, 'MODEFS', new Date())).toBe(false);
+            expect(repo.rows[0]).toMatchObject({ status: DeviceCommandStatus.SENT, error: null, acknowledgedAt: null });
+            expect(await commands.acknowledge(DEVICE_ID, 'FS', new Date())).toBe(false);
+            expect(await commands.acknowledge(DEVICE_ID, 'MODE,OK', new Date())).toBe(true);
+            expect(repo.rows[0].acknowledgedAt).toBeInstanceOf(Date);
         });
 
         it('with two pending MODE commands the newest wins', async () => {
@@ -323,6 +346,20 @@ describe('DeviceCommandsService (queue)', () => {
             other.repo.rows[0].sentAt = ago(60_000);
             await other.commands.flush(DEVICE_ID);
             expect(other.sent).toEqual([]);
+        });
+
+        it('a "MODE,FS" reply is not resent as «no reply» and still supersedes an older command', async () => {
+            const { repo, commands, sent } = await sentStart();
+            await commands.enqueue(tracker, DeviceCommandType.STOP_WALK, undefined, null);
+            sent.length = 0;
+            // The reply goes to the newest MODE (the STOP).
+            await commands.acknowledge(DEVICE_ID, 'MODE,FS', new Date());
+            repo.rows[0].sentAt = ago(60_000);
+            repo.rows[1].sentAt = ago(60_000);
+            await commands.flush(DEVICE_ID);
+            expect(sent).toEqual([]);
+            expect(repo.rows[1]).toMatchObject({ status: DeviceCommandStatus.FAILED, error: 'Пристрій відповів помилкою', attempts: 1 });
+            expect(repo.rows[0]).toMatchObject({ status: DeviceCommandStatus.FAILED, error: 'Замінено новішою командою' });
         });
 
         it('a newer preset command supersedes an unanswered older one (no START after STOP)', async () => {
