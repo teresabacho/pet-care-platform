@@ -14,6 +14,8 @@ const DEFAULT_TTL_HOURS = 24;
 const DEFAULT_RESEND_SECONDS = 45;
 // How many recent commands of a device the queue looks at when it decides what to resend.
 const RESEND_WINDOW = 50;
+// The device answered that the command failed (`…,FS`, `…,ERROR`, `…,FAIL`).
+const DEVICE_ERROR = 'Пристрій відповів помилкою';
 
 /**
  * Command queue: a command is stored PENDING and written to the device as soon as it has an
@@ -86,10 +88,17 @@ export class DeviceCommandsService {
      * The real MT710 echoes only the command keyword ("MODE,OK" for "MODE,0,60,1", "LOCK,OK",
      * "804,OK"); a full echo ("MODE,1,10,OK") is preferred when present. Matching is
      * case-insensitive. Returns whether one matched.
+     *
+     * OI-212: the official protocol answers a failure with `FS` ("MODE,FS"); FS counts only as the
+     * last comma-separated token (or the whole reply). An FS/ERROR/FAIL(ED) reply makes the command
+     * FAILED with the device's error: it is not resent (the device answered) and the site shows
+     * «не вдалося» instead of «чекаємо відповіді».
      */
     async acknowledge(deviceId: string, reply: string, at: Date): Promise<boolean> {
-        const m = /^(.*?),?\s*(OK|ERROR|FAIL(?:ED)?)$/i.exec(reply.trim());
-        const echoed = (m ? m[1] : reply).trim().toUpperCase();
+        const text = reply.trim();
+        // FS needs the comma (or to be the whole reply), so a keyword like "...FS" is not a failure.
+        const m = /^(.*?),?\s*(OK|ERROR|FAIL(?:ED)?)$/i.exec(text) ?? /^(?:(.*?)\s*,)?\s*(FS)$/i.exec(text);
+        const echoed = (m ? (m[1] ?? '') : reply).trim().toUpperCase();
         const ok = !m || m[2].toUpperCase() === 'OK';
         if (!echoed) return false;
         const sent = await this.repo.find({
@@ -103,9 +112,12 @@ export class DeviceCommandsService {
             sent.find((c) => commandKeyword(c.text) === keyword) ??
             null;
         if (!command) return false;
-        if (ok) command.acknowledgedAt = at;
-        else command.error = 'Пристрій відповів помилкою';
-        await this.repo.save(command);
+        if (ok) {
+            command.acknowledgedAt = at;
+            await this.repo.save(command);
+        } else {
+            await this.fail(command, DEVICE_ERROR, at);
+        }
         return true;
     }
 
@@ -141,7 +153,10 @@ export class DeviceCommandsService {
                 if (!this.resendDue(command, connection)) continue;
                 // `recent` is newest first: everything before index i is newer. Writing an old
                 // START after a newer STOP would switch the mode back, so it is given up instead.
-                const newer = recent.slice(0, i).some((c) => isPreset(c) && c.status !== DeviceCommandStatus.FAILED);
+                // A newer command the device answered with an error still counts: the device got it.
+                const newer = recent
+                    .slice(0, i)
+                    .some((c) => isPreset(c) && (c.status !== DeviceCommandStatus.FAILED || c.error === DEVICE_ERROR));
                 if (newer) {
                     await this.fail(command, 'Замінено новішою командою', new Date());
                     continue;
