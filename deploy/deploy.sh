@@ -7,6 +7,8 @@
 #   FORWARD_TRACCAR_HOST=demo.traccar.org  copy every device message to Traccar (transition period, [K1])
 #   SKIP_BUILD=1   reuse the last API image;  SKIP_WEB=1  keep the site that is already on the server
 #   MAP_HIDE_LABELS=1  build the site with every map free of street and city names (demo); default 0 = normal maps
+# OSRM (booking reachability check) needs the prepared car graph in data/osrm/car (tools/routing/prepare-osrm.sh);
+# it is copied to $APP_DIR/osrm with rsync, so only changed files travel (~26 MB the first time).
 # The web is built with VITE_API_URL=/api (same origin; Caddy routes /api/* to the API, see Caddyfile).
 # Platform admins are set with the devices CLI on the server ([K2]):
 #   docker compose exec api node dist/scripts/devices-cli.js promote --email <user> --role ADMIN
@@ -24,6 +26,11 @@ case "$MAP_HIDE_LABELS" in
     0|1) ;;
     *) echo "MAP_HIDE_LABELS: use 0 or 1" >&2; exit 1 ;;
 esac
+OSRM_DIR="$HERE/../data/osrm"
+if [ ! -s "$OSRM_DIR/car/lviv.osrm.mldgr" ] || [ ! -s "$OSRM_DIR/car/lviv.osrm.cell_metrics" ]; then
+    echo "no prepared OSRM car graph in data/osrm/car: run tools/routing/prepare-osrm.sh first" >&2
+    exit 1
+fi
 case "$FORWARD_TRACCAR_HOST" in
     *[!A-Za-z0-9.-]*) echo "FORWARD_TRACCAR_HOST: unexpected characters" >&2; exit 1 ;;
 esac
@@ -55,6 +62,18 @@ docker save petcare-api:latest | gzip -1 | "${SSH[@]}" 'gunzip | docker load'
 
 scp -i "$SSH_KEY" -q "$HERE/docker-compose.yml" "$HERE/Caddyfile" "$TARGET:$APP_DIR/"
 
+echo "syncing OSRM car graph..."
+# --delete keeps the server copy identical to the prepared one (a re-prepared graph never mixes with old files).
+"${SSH[@]}" "mkdir -p $APP_DIR/osrm/car"
+OSRM_CHANGES=$(rsync -rti --delete -e "ssh -i $SSH_KEY -o BatchMode=yes" "$OSRM_DIR/car/" "$TARGET:$APP_DIR/osrm/car/")
+# osrm-routed reads the graph only at start: restart it when a file was copied or removed.
+OSRM_RESTART=":"
+if [ -n "$OSRM_CHANGES" ]; then
+    echo "OSRM graph changed: $(printf '%s\n' "$OSRM_CHANGES" | wc -l | tr -d ' ') file(s)"
+    OSRM_RESTART="docker compose restart osrm >/dev/null"
+fi
+scp -i "$SSH_KEY" -q "$OSRM_DIR/MANIFEST.txt" "$TARGET:$APP_DIR/osrm/"
+
 if [ "${SKIP_WEB:-0}" != "1" ]; then
     echo "shipping web site..."
     # Unpack next to the live copy, then swap: visitors never see a half-copied site.
@@ -66,5 +85,5 @@ fi
     && echo 'RECEIVER_FORWARD_TRACCAR_HOST=$FORWARD_TRACCAR_HOST' >> $APP_DIR/host.conf \
     && echo 'S3_PUBLIC_ENDPOINT=https://$PUBLIC_HOST' >> $APP_DIR/host.conf \
     && echo 'S3_PUBLIC_URL_BASE=https://$PUBLIC_HOST/pet-care-public' >> $APP_DIR/host.conf \
-    && chown -R petcare:petcare $APP_DIR && cd $APP_DIR && docker compose up -d --remove-orphans && docker image prune -f >/dev/null \
+    && chown -R petcare:petcare $APP_DIR && cd $APP_DIR && docker compose up -d --remove-orphans && $OSRM_RESTART && docker image prune -f >/dev/null \
     && docker compose ps --format 'table {{.Service}}\t{{.State}}'"
