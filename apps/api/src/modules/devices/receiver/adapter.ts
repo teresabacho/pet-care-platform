@@ -11,7 +11,8 @@ export interface DecodedMessage {
     externalId: string;
     // May be empty: heartbeats, command replies, rows without coordinates.
     positions: RawPosition[];
-    // Text of a command reply, e.g. "MODE,1,10,OK" (MT710 "#<IMEI>#REPLY#MODE,1,10,OK##").
+    // Text of a command reply, e.g. "MODE,OK" (MT710 "#<IMEI>#REPLY#MODE,OK##": only the command
+    // keyword, then OK or FS). Multi-line replies (RCONF) keep their lines, joined with "\n".
     reply?: string;
 }
 
