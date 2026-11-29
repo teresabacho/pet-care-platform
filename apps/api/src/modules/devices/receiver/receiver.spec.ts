@@ -1,8 +1,10 @@
 import { connect } from 'net';
+import { Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { DeviceProtocol, PositionSource } from '@pet-care/shared';
 import { DecodedMessage, maskId } from './adapter';
-import { Tlt2hAdapter } from './tlt2h.adapter';
+import { checksumOk, Tlt2hAdapter } from './tlt2h.adapter';
+import { isSane } from '../analysis/track-cleaning';
 import { POSITIONS_RECEIVED_EVENT, ReceiverService } from './receiver.service';
 import { DevicesService } from '../devices.service';
 import { DevicePositionsRepository } from '../device-positions.repository';
@@ -15,14 +17,28 @@ import { makeServer } from './receiver.fixture-spec';
 const IMEI = '860000000000001';
 const RECEIVED = new Date('2026-11-11T09:00:00Z');
 
+/** XOR of the characters (the MT710 record checksum), two hex digits. */
+const xor = (body: string): string =>
+    [...body]
+        .reduce((sum, c) => sum ^ c.charCodeAt(0), 0)
+        .toString(16)
+        .toUpperCase()
+        .padStart(2, '0');
 // 49°48.0000' N, 24°00.0000' E = 49.8, 24.0
-const fixLine = (time: string, prefix = '#4106#', lat = '4948.0000', lng = '02400.0000'): string =>
-    `${prefix}$GPRMC,${time},A,${lat},N,${lng},E,1.20,180.50,111126,,,A*6B`;
+const fixLine = (time: string, prefix = '#4106#', lat = '4948.0000', lng = '02400.0000', flag = 'A'): string => {
+    const body = `GPRMC,${time},${flag},${lat},N,${lng},E,1.20,180.50,111126,,,A`;
+    return `${prefix}$${body}*${xor(body)}`;
+};
 const frame = (status: string, records: string[]): string =>
     [`#${IMEI}#MT710#0000#${status}#${records.length}`, ...records, '##', ''].join('\r\n');
 
 describe('Tlt2hAdapter (MT710)', () => {
     const adapter = new Tlt2hAdapter();
+    let warn: jest.SpyInstance;
+    beforeEach(() => {
+        warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    });
+    afterEach(() => warn.mockRestore());
     const decode = (text: string): DecodedMessage => {
         const { frames } = adapter.splitFrames(text);
         expect(frames).toHaveLength(1);
@@ -96,6 +112,64 @@ describe('Tlt2hAdapter (MT710)', () => {
         expect(second.frames).toHaveLength(1);
         expect(second.rest).toBe('');
         expect(adapter.decode(second.frames[0], RECEIVED)?.positions[0].fixTime.toISOString()).toContain('08:30:10');
+    });
+
+    // Record lines from the official doc (M1 §2.2, p. 5–7); the header IMEI is our made-up one.
+    const DOC_GPS = '#3815$GPRMC,123318.00,A,2238.8946,N,11402.0635,E,,,100124,,,A*5C';
+    const DOC_WIFI =
+        '#3815$WIFI,124517.00,A,-39,6877248FA31A,-39,7E77248FA31A,-73,DC333DF82C74,-75,0260736CF982,-77,90769F421140,100124*0E';
+
+    it('verifies the record checksum like the doc examples (XOR between $ and *)', () => {
+        expect(checksumOk(DOC_GPS)).toBe(true);
+        expect(checksumOk('#3815#$GPRMC,123548.00,A,2238.8936,N,11402.0640,E,,,100124,,,A*5A')).toBe(true);
+        expect(checksumOk('#3815$GPRMC,023216.00,V,,,,,,,290424,,,A*7F')).toBe(true);
+        expect(checksumOk('#3815#460,00,1D29,156153D$GPRMC,121831.00,V,,,,,,,100124,,,A*7C')).toBe(true);
+        expect(checksumOk(DOC_WIFI)).toBe(true);
+        expect(checksumOk(DOC_GPS.replace('*5C', '*5D'))).toBe(false);
+        expect(checksumOk(DOC_GPS.replace('*5C', ''))).toBe(false);
+        expect(checksumOk('#3815')).toBe(true);
+    });
+
+    it('decodes the doc frame without warnings', () => {
+        const [p] = decode(frame('AUTO', [DOC_GPS])).positions;
+        expect(p.fixTime.toISOString()).toBe('2024-01-10T12:33:18.000Z');
+        expect(p.valid).toBe(true);
+        expect(p.batteryVoltage).toBe(3.815);
+        expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('keeps a row with a bad checksum and only logs a masked warning', () => {
+        const msg = decode(frame('AUTO', [DOC_GPS.replace('*5C', '*00'), fixLine('083015.00')]));
+        expect(msg.positions).toHaveLength(2);
+        expect(warn).toHaveBeenCalledTimes(1);
+        const text = String(warn.mock.calls[0][0]);
+        expect(text).toContain('checksum mismatch in 1 of 2');
+        expect(text).toContain('…0001');
+        expect(text).not.toContain(IMEI);
+    });
+
+    it('stores an "L" (last known position) row as not valid, so walk analysis skips it', () => {
+        const [p] = decode(frame('AUTO', [fixLine('083015.00', '#4106#', '4948.0000', '02400.0000', 'L')])).positions;
+        expect(p.valid).toBe(false);
+        expect(p.latitude).toBeCloseTo(49.8, 6);
+        expect(isSane({ t: 0, lat: p.latitude, lon: p.longitude, valid: p.valid }, 100)).toBe(false);
+        expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('leaves documented mode / charging statuses without an alarm, warns on unknown ones', () => {
+        const documented = ['AUTOLOW', 'HT', 'LOCK', 'CALL', 'WIFI', 'SMS', 'PLUG', 'UNPLUG', 'FULL', 'INDOOR', 'OUTDOOR', 'STILL'];
+        for (const status of documented) {
+            expect(decode(frame(status, [fixLine('083015.00')])).positions[0].alarm).toBeNull();
+        }
+        expect(warn).not.toHaveBeenCalled();
+        expect(decode(frame('WEIRD', [fixLine('083015.00')])).positions[0].alarm).toBeNull();
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('unknown status "WEIRD"'));
+    });
+
+    it('keeps every line of a multi-line RCONF reply', () => {
+        const msg = decode(`#${IMEI}#REPLY#RCONF,1#MODE:1,10\r\nLEP:0\r\nLBS:0##`);
+        expect(msg.reply).toBe('RCONF,1#MODE:1,10\nLEP:0\nLBS:0');
+        expect(decode(`#${IMEI}#REPLY#MODE,FS##`).reply).toBe('MODE,FS');
     });
 
     it('rejects frames that do not start with an IMEI header', () => {
