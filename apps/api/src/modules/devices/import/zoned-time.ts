@@ -6,8 +6,9 @@
 // DST edge cases: a nonexistent spring-forward time (02:30 on the last Sunday of March)
 // lands one hour later; the repeated autumn hour (02:00–02:59) resolves to the winter offset.
 
-// Manual Traccar exports and toilet notes use the walker's local clock (Central European time).
-export const DEFAULT_EXPORT_TIME_ZONE = 'Europe/Warsaw';
+// Manual Traccar exports and toilet notes use the walker's local wall clock.
+// The zone comes from EXPORT_TIME_ZONE (or the CLI --tz flag); Kyiv time by default.
+export const DEFAULT_EXPORT_TIME_ZONE = process.env.EXPORT_TIME_ZONE || 'Europe/Kyiv';
 
 const NAIVE = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/;
 const HAS_OFFSET = /(Z|[+-]\d{2}:?\d{2})$/i;

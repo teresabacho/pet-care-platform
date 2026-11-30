@@ -3,7 +3,6 @@
 **/dist
 **/.env
 **/.env.*
-.git
 .*
 data
 docs

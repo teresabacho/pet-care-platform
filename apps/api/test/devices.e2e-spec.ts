@@ -262,7 +262,7 @@ describe('Devices, raw positions and toilet events (e2e)', () => {
     describe('toilet notes import', () => {
         it('matches each note to the nearest position in time and stays idempotent', async () => {
             const file = join(dir, '2030-01-01_toilet.txt');
-            // 11:00:05 UTC+1 (Central European, winter) = 10:00:05 UTC → nearest fix 10:00:00 or 10:00:10 (5 s)
+            // 11:00:05 UTC+1 (Central European time, winter) = 10:00:05 UTC → nearest fix 10:00:00 or 10:00:10 (5 s)
             // 13:00 local = 12:00 UTC → no position within 5 minutes
             await writeFile(file, '11:00:05 туалет\n13:00 туалет пізно\n');
             const r = await importer.importToiletNotes(file, trackerId, 'Europe/Warsaw', 300);

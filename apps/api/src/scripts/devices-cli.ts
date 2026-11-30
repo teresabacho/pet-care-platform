@@ -5,8 +5,8 @@
  *   pnpm devices add --email <user> --type TRACKER|PHONE --protocol tlt2h|osmand \
  *                    --external-id <IMEI or identifier> --name mt710_dog [--model "Mictrack MT710"] [--pet <pet name>]
  *   pnpm devices import-api [--days 2 | --from 2026-11-10 --to 2026-11-11] [--device mt710_dog]
- *   pnpm devices import-files <file.csv|file.xlsx|folder>... [--device mt710_dog] [--tz Europe/Warsaw]
- *   pnpm devices import-toilets <notes.txt> --device mt710_dog [--tz Europe/Warsaw] [--window 300]
+ *   pnpm devices import-files <file.csv|file.xlsx|folder>... [--device mt710_dog] [--tz <IANA zone>]
+ *   pnpm devices import-toilets <notes.txt> --device mt710_dog [--tz <IANA zone>] [--window 300]
  *   pnpm devices pull-vps --ssh root@<vps> [--key ~/.ssh/hetzner_thesis] [--days 2 | --from 2026-11-10]
  *   pnpm devices command --device mt710_dog --type START_WALK|STOP_WALK|WALK_60_MIN|CUSTOM [--text "RCONF,1"]
  *   pnpm devices status [--device mt710_dog]
@@ -66,8 +66,8 @@ const USAGE = `Usage:
   pnpm devices list
   pnpm devices add --email <user email> --type TRACKER|PHONE --protocol tlt2h|osmand --external-id <id> --name <name> [--model <model>] [--pet <pet name>]
   pnpm devices import-api [--days N | --from YYYY-MM-DD [--to YYYY-MM-DD]] [--device <name>]
-  pnpm devices import-files <file or folder>... [--device <name>] [--tz Europe/Warsaw]
-  pnpm devices import-toilets <notes file> --device <name> [--tz Europe/Warsaw] [--window 300]
+  pnpm devices import-files <file or folder>... [--device <name>] [--tz <IANA zone>]
+  pnpm devices import-toilets <notes file> --device <name> [--tz <IANA zone>] [--window 300]
   pnpm devices pull-vps --ssh <user@vps> [--key <ssh key>] [--days N | --from YYYY-MM-DD]
   pnpm devices command --device <name> --type START_WALK|STOP_WALK|WALK_60_MIN|CUSTOM [--text <custom command>]
   pnpm devices status [--device <name>]
@@ -95,14 +95,14 @@ function printPositionResult(r: PositionImportResult, label: string): void {
         const mins = Math.round((Date.parse(w.to) - Date.parse(w.from)) / 60_000);
         console.log(
             `  waiting-for-gps: ${localTime(w.from)}–${localTime(w.to)} (${mins} min, ${w.rows} rows, ` +
-                `repeated old fix ${localTime(w.staleFix)}) [Europe/Warsaw]`,
+                `repeated old fix ${localTime(w.staleFix)}) [${DEFAULT_EXPORT_TIME_ZONE}]`,
         );
     }
 }
 
 function localTime(iso: string): string {
     return new Intl.DateTimeFormat('en-GB', {
-        timeZone: 'Europe/Warsaw',
+        timeZone: DEFAULT_EXPORT_TIME_ZONE,
         month: '2-digit',
         day: '2-digit',
         hour: '2-digit',

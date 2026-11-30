@@ -45,7 +45,7 @@ describe('zoned time', () => {
         );
     });
 
-    it('switches offset exactly at the 2026 DST boundaries in Central Europe', () => {
+    it('switches offset exactly at the 2026 DST boundaries (Central European time)', () => {
         const at = (s: string): string | undefined => parseTimestamp(s, 'Europe/Warsaw')?.toISOString();
         // 29 March: 02:00 CET → 03:00 CEST
         expect(at('2026-03-29 01:59:59')).toBe('2026-03-29T00:59:59.000Z');

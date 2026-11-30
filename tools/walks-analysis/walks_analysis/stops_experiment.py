@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import platform
 from datetime import datetime
 from pathlib import Path
@@ -35,7 +36,8 @@ CLEANING = {
     "швидкість 20": CleanParams(v_max_kmh=V_MAX),
     "швидкість 20 + медіана 5": CleanParams(v_max_kmh=V_MAX, median_window=MEDIAN_WINDOW),
 }
-TZ = ZoneInfo("Europe/Warsaw")  # times in the files are local wall-clock times, like the journal
+# Times in the files are local wall-clock times, like the journal (zone from EXPORT_TIME_ZONE).
+TZ = ZoneInfo(os.environ.get("EXPORT_TIME_ZONE", "Europe/Kyiv"))
 NOISE_LEVELS = [0.0, 3.0, 5.0, 8.0]
 SEEDS = list(range(1, 11))
 
