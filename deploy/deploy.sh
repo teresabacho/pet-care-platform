@@ -10,8 +10,8 @@
 # OSRM (booking reachability check) needs the prepared car graph in data/osrm/car (tools/routing/prepare-osrm.sh);
 # it is copied to $APP_DIR/osrm with rsync, so only changed files travel (~26 MB the first time).
 # The web is built with VITE_API_URL=/api (same origin; Caddy routes /api/* to the API, see Caddyfile).
-# Platform admins are set with the devices CLI on the server ([K2]):
-#   docker compose exec api node dist/scripts/devices-cli.js promote --email <user> --role ADMIN
+# Staff accounts (ADMIN / SUPPORT) are invited with the admin CLI on the server:
+#   docker compose exec api node dist/scripts/admin-cli.js invite --email <e-mail> --role ADMIN
 set -euo pipefail
 
 TARGET=${1:?ssh target, e.g. root@<server ip>}

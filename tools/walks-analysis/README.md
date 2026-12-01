@@ -13,7 +13,7 @@ python3 -m venv .venv
 ```
 
 The local stack must be running (Docker container `petcare-postgres`) and walks imported with the
-devices CLI. The DB is read through `docker exec … psql`, so no credentials are needed
+devices CLI (`pnpm devices import-files …` / `import-api` / `pull-vps`). The DB is read through `docker exec … psql`, so no credentials are needed
 (override with `PETCARE_PG_CONTAINER`, `PETCARE_PG_DB`, `PETCARE_PG_USER`).
 
 ## Local config (never committed)
@@ -21,9 +21,9 @@ devices CLI. The DB is read through `docker exec … psql`, so no credentials ar
 Copy `config.example.json` to `local/config.json` (`local/` is git-ignored) and fill in:
 
 - `walks` — one entry per walk: `device` (`devices.name`), `start` / `end` **with a UTC offset**,
-  `kind` (`walk` or `reference`), and for reference walks `loop` + `laps`. Take walks from
+  `kind` (`walk` or `reference`), and for reference walks `loop` + `laps`. Take walk times from
   your own walk log: a recording session is not automatically a walk
-  (e.g. phone data on 2026-11-10 was walking at home). `detect_walks()` splits a device's fixes at
+  (e.g. phone data recorded while walking around at home). `detect_walks()` splits a device's fixes at
   time gaps to help find candidates.
 - `loops` — reference loops: `{"type": "stadium", "center": [lat, lon], "bearing_deg": …}` (a
   standard 400 m track, lane 1: 2 × 84.39 m + 2 × π × 36.80 m) or

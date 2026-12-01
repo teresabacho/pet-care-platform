@@ -16,7 +16,7 @@ export enum ProfileView {
 
 /**
  * The one switch for e-mail between partners: true = the other side of a booking (any status)
- * and a chat partner see the e-mail, as before OI-166. Hiding it is a later idea
+ * and a chat partner see the e-mail, as before OI-166. Hiding it is a later idea;
  * then set this to false.
  */
 export const PARTNERS_SEE_EMAIL = true;
